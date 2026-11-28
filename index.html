@@ -197,6 +197,16 @@
     .rads-iphone-guide{display:block;width:auto;max-width:100%;max-height:48dvh;margin:0 auto 10px}
   </style>
 
+
+<style>
+.rads-top4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+.rads-top4 button{background:#000!important;color:#fff!important;border:2px solid #000!important;border-radius:10px!important;padding:10px 4px!important;font-size:13px!important;font-weight:900!important;white-space:nowrap}
+.rads-top4 button.sel{background:#FACC15!important;color:#000!important;border-color:#FACC15!important}
+.rads-cashier-inline{display:flex;align-items:center;gap:6px;margin:6px 0}
+.rads-cashier-inline span{font-size:11px;font-weight:900;white-space:nowrap}
+.rads-cashier-inline button{flex:1;padding:5px 4px!important;font-size:11px!important;font-weight:900!important;border-radius:8px!important;border:1.5px solid #ccc!important;background:#fff!important;color:#333!important}
+.rads-cashier-inline button.sel{background:#FACC15!important;color:#000!important;border-color:#FACC15!important}
+</style>
 </head>
 <body class="text-gray-900">
 
@@ -944,72 +954,225 @@
     }
   };
 
+
+  // ---- SEND CHIT : Designer <-> Cashier ----
+  window.radsOpenChits = () => {
+    if(!ui.chitItems) ui.chitItems=[];
+    const chits = cloudData.chits||[];
+    review.innerHTML=`<h2>🧾 Chit - Designer ↔ Cashier</h2>
+    <p class="text-xs text-gray-600 mb-2">Designer වැඩක් කරාම Cashier එකට Chit එකක් යවන්න. Cashier එකේ කෙනාටත් Designer ගාවට Chit එකක් යවන්න පුළුවන්. Customer චිට් අංකෙන් ඇවිත් කිව්වම, ඒ Chit එකෙන් Bill හදන්න.</p>
+    <div class="bg-gray-50 border rounded-xl p-3 space-y-2 mb-3">
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-xs font-bold">යවන්නේ කාටද?<select id="chit_to" class="w-full border rounded-lg p-2 text-xs font-bold"><option value="Cashier">Cashier එකට</option><option value="Designer">Designer ගාවට</option></select></label>
+        <label class="text-xs font-bold">Customer නම (අවශ්‍ය නම්)<input id="chit_cust" class="w-full border rounded-lg p-2 text-xs" placeholder="Customer නම"/></label>
+      </div>
+      <label class="text-xs font-bold">විස්තර / Details<textarea id="chit_details" class="w-full border rounded-lg p-2 text-xs" rows="2" placeholder="උදා: Flex Banner - Shop Name..."></textarea></label>
+      <div class="grid grid-cols-4 gap-2">
+        <label class="text-xs font-bold">Item<input id="chit_item" class="w-full border rounded-lg p-2 text-xs" placeholder="Item"/></label>
+        <label class="text-xs font-bold">Size (W x H)<input id="chit_size" class="w-full border rounded-lg p-2 text-xs" placeholder="උදා: 4x3"/></label>
+        <label class="text-xs font-bold">Qty<input id="chit_qty" type="number" value="1" class="w-full border rounded-lg p-2 text-xs"/></label>
+        <label class="text-xs font-bold">Rate Rs.<input id="chit_rate" type="number" class="w-full border rounded-lg p-2 text-xs" placeholder="Rate"/></label>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="radsChitAddItem()" class="bg-black text-white px-3 py-2 rounded-lg text-xs font-bold">+ Item Add</button>
+        <span class="text-[11px] text-gray-500 self-center">Size දුන්නම Rate එක වැටිලා ගාන හැදෙනවා. Item නැතුවත් Add කරන්න පුළුවන්.</span>
+      </div>
+      <div id="chit_items_list" class="text-xs space-y-1">${(ui.chitItems||[]).map((it,i)=>`<div class="flex justify-between bg-white border rounded px-2 py-1"><span>${txt(it.name||'Item')} ${it.size?`(${txt(it.size)})`:''} x ${it.qty} @ Rs.${it.price}</span><b>Rs.${(it.qty*it.price).toLocaleString()}</b></div>`).join('')||'<p class="text-gray-400">තවම Item නෑ - Item නැතුවත් Chit එක යවන්න පුළුවන්.</p>'}</div>
+      <div class="flex justify-between font-black text-sm"><span>Total</span><span>Rs. ${(ui.chitItems||[]).reduce((s,it)=>s+it.qty*it.price,0).toLocaleString()}</span></div>
+      <button type="button" onclick="radsSendChit()" class="w-full bg-[#E31E24] text-white py-2.5 rounded-xl text-sm font-black">🧾 Chit යවන්න</button>
+    </div>
+    <h3 class="font-black text-sm mb-1">📋 තියෙන Chit (${chits.length}) - Chit අංකෙන් හොයන්න</h3>
+    <input id="chit_search" oninput="radsFilterChits()" placeholder="Chit අංකය / Customer නම ගහන්න... CH-001" class="w-full border rounded-lg p-2 text-xs mb-2"/>
+    <div id="chit_list" class="space-y-2 max-h-[40vh] overflow-auto">${chits.length?chits.map(chitCardHTML).join(''):'<p class="text-xs text-gray-500">තවම Chit නෑ.</p>'}</div>
+    <div class="rads-actions"><button type="button" data-close>වසන්න</button></div>`;
+    review.querySelector('[data-close]').onclick=()=>review.close();
+    if(!review.open) review.showModal();
+  };
+  window.chitCardHTML = (c) => {
+    const total=(c.items||[]).reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0);
+    return `<div class="border rounded-xl p-2 bg-white"><div class="flex justify-between"><b class="text-sm">${txt(c.no)}</b><span class="text-[10px] bg-amber-100 px-2 py-0.5 rounded-full font-bold">${txt(c.to||'Cashier')} එකට • ${txt(c.from||'')}</span></div>
+    <div class="text-xs mt-1"><b>Customer:</b> ${txt(c.customer||'-')} | <b>Details:</b> ${txt(c.details||'-')}</div>
+    <div class="text-xs">${(c.items||[]).map(it=>`${txt(it.name)} ${it.size?`(${txt(it.size)})`:''} x ${it.qty} = Rs.${(it.qty*it.price).toLocaleString()}`).join('<br/>')||'Item නැති Chit එක'}</div>
+    <div class="flex justify-between items-center mt-1"><b class="text-sm">Rs. ${total.toLocaleString()}</b><button onclick="radsBillFromChit('${c.id}')" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-black">🧾 Bill</button></div></div>`;
+  };
+  window.radsFilterChits = () => {
+    const q=(document.getElementById('chit_search')?.value||'').trim().toLowerCase();
+    const list=document.getElementById('chit_list'); if(!list) return;
+    const chits=(cloudData.chits||[]).filter(c=>!q||String(c.no||'').toLowerCase().includes(q)||String(c.customer||'').toLowerCase().includes(q));
+    list.innerHTML=chits.length?chits.map(chitCardHTML).join(''):'<p class="text-xs text-gray-500">හමු වුණේ නැහැ.</p>';
+  };
+  window.radsChitAddItem = () => {
+    const name=document.getElementById('chit_item')?.value.trim()||'Item';
+    const size=document.getElementById('chit_size')?.value.trim()||'';
+    const qty=Number(document.getElementById('chit_qty')?.value||1)||1;
+    const price=Number(document.getElementById('chit_rate')?.value||0)||0;
+    (ui.chitItems ||= []).push({name, baseName:name, size, qty, price, w:size, h:'', rate:price});
+    radsOpenChits();
+    setTimeout(()=>{ const el=document.getElementById('chit_details'); if(el) el.focus(); },50);
+  };
+  window.radsSendChit = async () => {
+    const to=document.getElementById('chit_to')?.value||'Cashier';
+    const customer=document.getElementById('chit_cust')?.value.trim()||'';
+    const details=document.getElementById('chit_details')?.value.trim()||'';
+    const items=[...(ui.chitItems||[])];
+    // If item fields filled but Add not pressed, include them too
+    const nm=document.getElementById('chit_item')?.value.trim();
+    if(nm){ items.push({name:nm, baseName:nm, size:document.getElementById('chit_size')?.value.trim()||'', qty:Number(document.getElementById('chit_qty')?.value||1)||1, price:Number(document.getElementById('chit_rate')?.value||0)||0}); }
+    const no='CH-'+String((cloudData.chits||[]).length+1).padStart(3,'0');
+    try{
+      await commitUpdate('Chit Sent '+no,(state,actor)=>{
+        (state.chits ||= []).unshift({id:'chit-'+Date.now(), no, to, from:actor?.name||ui.user?.name||'', customer, details, items, date:todayISO(), status:'Pending'});
+      });
+      ui.chitItems=[];
+      if(window.radsNotify) window.radsPlayAlert('chit'); window.radsNotify('🧾 අලුත් Chit එකක්!', `${no} - ${customer||details} (${to} එකට)`);
+      alert(`✅ Chit ${no} යැව්වා! Customer ට ${no} කියලා දෙන්න.`);
+      radsOpenChits();
+    }catch(e){ alert(e.message); }
+  };
+  window.radsBillFromChit = (chitId) => {
+    const c=(cloudData.chits||[]).find(x=>x.id===chitId); if(!c) return alert('Chit එක හමු වුණේ නැහැ.');
+    const items=(c.items||[]).length?JSON.parse(JSON.stringify(c.items)).map(it=>({baseName:it.name, name:it.name, qty:it.qty||1, price:it.price||0, w:it.size||'', h:'', rate:it.price||''})): [{baseName:'', w:'', h:'', rate:'', manualRate:false, name:'', qty:1, price:0}];
+    ui.draftBill={customer:c.customer||'', custPhone:'', date:getColomboDate(), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:'Cash', items, pending:false, serviceCharge:0, serviceNote:c.details||'', advance:0, fromChitId:c.id, fromChitNo:c.no};
+    if(review.open) review.close();
+    setPage('newbill');
+    setTimeout(()=>{ alert(`🧾 ${c.no} Chit එක Bill එකට ගත්තා. Bill ඔබපු ගමන් මේ Chit එක නැති වෙනවා.`); },100);
+  };
+
+
+  // ---- Alert Sounds - වෙන වෙන Sound ----
+  window.radsPlayAlert = (type) => {
+    try{
+      const ctx = new (window.AudioContext||window.webkitAudioContext)();
+      const play = (freq, dur, delay=0, kind='sine') => { const o=ctx.createOscillator(), g=ctx.createGain(); o.type=kind; o.frequency.value=freq; g.gain.value=0.25; o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime+delay); o.stop(ctx.currentTime+delay+dur); };
+      if(type==='bill'){ play(880,0.15); play(1320,0.2,0.15); } // Bill - cash
+      else if(type==='chit'){ play(660,0.12); play(660,0.12,0.15); play(880,0.2,0.3); } // Chit
+      else if(type==='approval'){ play(523,0.15); play(659,0.15,0.15); play(784,0.3,0.3); } // Approval
+      else if(type==='stock'){ play(440,0.2,'square'); play(440,0.2,0.25,'square'); } // Stock low
+      else if(type==='debt'){ play(300,0.3,'sawtooth'); } // Debt
+      else if(type==='done'){ play(784,0.15); play(1046,0.3,0.15); } // Work done
+      else { play(880,0.2); }
+    }catch(e){}
+  };
+  window.radsSpeakBill = (total, balance) => {
+    try{ const u=new SpeechSynthesisUtterance(`Bill එක රුපියල් ${total}යි. ${balance>0?`ඉතුරු රුපියල් ${balance}යි.`:'Full Paid.'}`); u.lang='en-LK'; speechSynthesis.speak(u); }catch(e){}
+  };
+  // ---- WhatsApp helpers - Advertising ----
+  window.radsWhatsAppBill = (billId) => {
+    const b=(cloudData.bills||[]).find(x=>x.id===billId); if(!b) return;
+    const msg=`🧾 *ROSHAN ADVERTISING - BILL ${b.id}*\nCustomer: ${b.customer}\nItems: ${(b.items||[]).map(i=>i.name).join(', ')}\nTotal: Rs.${b.total} | Paid: Rs.${(b.advance||0)+(b.bankPaid||0)} | Balance: Rs.${b.balance}\nThank you! - Medirigiriya`;
+    window.radsPlayAlert('bill');
+    openWhatsApp(b.custPhone||'', msg);
+  };
+  window.radsDebtReminder = (custName) => {
+    const dues=(cloudData.bills||[]).filter(b=>b.customer===custName && b.balance>0);
+    const sum=dues.reduce((s,b)=>s+Number(b.balance||0),0); if(!sum) return alert('ණය නෑ.');
+    const phone=(cloudData.clientsDir||[]).find(c=>c.name===custName)?.phone||'';
+    const msg=`🙏 *ROSHAN ADVERTISING*\n${custName}, ඔයාගේ Bill ${dues.length}කින් Rs.${sum.toLocaleString()}ක් ඉතුරුයි. කරුණාකර ගෙවන්න. - Medirigiriya`;
+    window.radsPlayAlert('debt');
+    openWhatsApp(phone, msg);
+  };
+  window.radsWorkDoneMsg = (jobId) => {
+    const j=(cloudData.jobs||[]).find(x=>x.id===jobId); if(!j) return;
+    const msg=`✅ *ROSHAN ADVERTISING*\n${j.customer||''}, ඔයාගේ වැඩේ (${j.name||''}) ඉවරයි. ඇවිත් ගන්න. - Medirigiriya`;
+    window.radsPlayAlert('done');
+    openWhatsApp(j.phone||'', msg);
+  };
+  window.radsRateCalc = () => {
+    const w=Number(prompt('Width (feet) ?')||0), h=Number(prompt('Height (feet) ?')||0), rate=Number(prompt('Rate per sqft Rs. ?')||0);
+    if(!w||!h||!rate) return; const sqft=w*h, total=sqft*rate;
+    alert(`📐 Rate Calculator\n${w} x ${h} = ${sqft} sqft\nRate Rs.${rate}/sqft\nTotal: Rs.${total.toLocaleString()}\n\nCustomer ට කියන්න: Rs.${total.toLocaleString()}`);
+  };
+  window.radsCheckStockAlert = () => {
+    const low=(cloudData.stock||[]).filter(s=>!s.archived && (Number(s.bought||0)-Number(s.used||0))<=1);
+    if(low.length){ window.radsPlayAlert('stock'); window.radsNotify && window.radsNotify('📦 Stock Low!', low.map(s=>s.name).join(', ')+' ඉවර වෙන්න ළඟයි.'); }
+    return low;
+  };
+  window.radsAuto6PM = () => {
+    const now=new Date(); if(now.getHours()===18 && now.getMinutes()<5){ const bals=calcCashierBalances(); const msg=`📊 *6PM REPORT ${getColomboDate()}*\nCashier 01 Ground: Rs.${bals.Ground}\nCashier 02 Upper A: Rs.${bals.Upper}\nCashier 03 Upper B: Rs.${bals.Counter3}\nTotal Cash: Rs.${bals.Total}`; const phone=(cloudData.staff||[]).find(s=>s.id==='PC01')?.tel||''; openWhatsApp(phone, msg); }
+  };
+  setInterval(()=>{ try{ window.radsAuto6PM(); }catch(e){} }, 60000);
+  setInterval(()=>{ try{ window.radsCheckStockAlert(); }catch(e){} }, 3600000);
+
+
+  // ---- SUPER UPDATES - All remaining ----
+  window.radsDailyTarget = 50000;
+  window.radsSetTarget = () => { const v=Number(prompt('අද Target එක Rs.? (උදා: 50000)', window.radsDailyTarget)||0); if(v>0){ window.radsDailyTarget=v; alert(`✅ අද Target: Rs.${v.toLocaleString()}`); render(); } };
+  window.radsSearchBill = () => {
+    const q=(prompt('Bill No / Customer නම / Phone ගහන්න:')||'').trim().toLowerCase(); if(!q) return;
+    const found=(cloudData.bills||[]).filter(b=>String(b.id).toLowerCase().includes(q)||String(b.customer||'').toLowerCase().includes(q)||String(b.custPhone||'').includes(q));
+    if(!found.length) return alert('හමු වුණේ නැහැ.');
+    alert(`🔍 හමු වුණා ${found.length}ක්:\n`+found.slice(0,10).map(b=>`${b.id} - ${b.customer} - Rs.${b.total} - Balance Rs.${b.balance} - ${b.date}`).join('\n'));
+  };
+  window.radsTopCustomers = () => {
+    const map={}; (cloudData.bills||[]).forEach(b=>{ map[b.customer]=(map[b.customer]||0)+Number(b.total||0); });
+    const top=Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,5);
+    alert(`⭐ TOP 5 CUSTOMERS:\n`+top.map(([n,amt],i)=>`${i+1}. ${n} - Rs.${amt.toLocaleString()}`).join('\n'));
+  };
+  window.radsDuplicateLastBill = () => {
+    const last=(cloudData.bills||[])[0]; if(!last) return alert('Bill එකක් නෑ.');
+    ui.draftBill={customer:last.customer, custPhone:last.custPhone||'', date:getColomboDate(), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:last.payMethod||'Cash', items:JSON.parse(JSON.stringify(last.items)), pending:false, serviceCharge:last.serviceCharge||0, serviceNote:last.serviceNote||'', advance:0};
+    setPage('newbill'); alert(`📋 ${last.id} Bill එක Copy කරා. අලුත් Bill එකක් විදියට Save කරන්න.`);
+  };
+  window.radsOfferDiscount = () => {
+    const pct=Number(prompt('Discount % කීයද? (උදා: 10)')||0); if(!pct) return;
+    const d=ui.draftBill; const tot=d.items.reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0);
+    const disc=Math.round(tot*pct/100); d.serviceCharge=-(disc); d.serviceNote=`Discount ${pct}% - Rs.${disc}`; alert(`✅ Discount ${pct}% - Rs.${disc} අඩු කරා.`); render();
+  };
+  window.radsQuickExpense = async () => {
+    const reason=prompt('වියදම මොකක්ද?'); if(!reason) return; const amt=Number(prompt('ගාන Rs.?')||0); if(!amt) return;
+    try{ await commitUpdate('Quick Expense '+reason,(state,person)=>{ (state.extraWorks ||= []).unshift({id:'exp-'+Date.now(), reason, person:person.name, amount:amt, date:todayISO(), floor:ui.selectedCashierFloor||'Ground'}); }); alert('✅ Expense දැම්මා.'); render(); }catch(e){ alert(e.message); }
+  };
+  window.radsCustomerHistory = () => {
+    const name=prompt('Customer නම:'); if(!name) return; const bills=(cloudData.bills||[]).filter(b=>String(b.customer||'').toLowerCase()===name.trim().toLowerCase());
+    if(!bills.length) return alert('මේ Customer ගේ Bill නෑ.');
+    const total=bills.reduce((s,b)=>s+Number(b.total||0),0), due=bills.reduce((s,b)=>s+Number(b.balance||0),0);
+    alert(`👤 ${name}\nBills: ${bills.length}\nTotal: Rs.${total.toLocaleString()}\nDue: Rs.${due.toLocaleString()}\nLast Bill: ${bills[0].id} - ${bills[0].date}`);
+  };
+  window.radsMonthlyChart = () => {
+    const months={}; (cloudData.bills||[]).forEach(b=>{ const m=String(b.date||'').slice(0,7); months[m]=(months[m]||0)+Number(b.total||0); });
+    alert(`📈 MONTHLY SALES:\n`+Object.entries(months).sort().map(([m,amt])=>`${m}: Rs.${amt.toLocaleString()} ${'█'.repeat(Math.min(20, Math.round(amt/10000)))}`).join('\n'));
+  };
+  window.radsBackupReminder = () => {
+    const last=cloudData.sixMonthSummary?.lastResetDate||'කවදාවත් නෑ';
+    alert(`💾 BACKUP REMINDER\nLast Reset: ${last}\nBills: ${(cloudData.bills||[]).length}\n\nමාස 6න් 6ට Reports → PDF Book Backup කරන්න. Jun 30 / Dec 31 අනිවාර්යයි.`);
+  };
+
   window.saveNewBill = async (printAfter = false) => {
     const d = ui.draftBill;
     const itemsTotal = d.items.reduce((acc, it) => acc + (Number(it.qty) * Number(it.price)), 0);
     const total = itemsTotal + Number(d.serviceCharge || 0);
     if (total <= 0) return alert('කරුණාකර බිලට අයිතම සහ මිල ඇතුළත් කරන්න.');
-
     const adv = d.pending ? 0 : Number(d.advance || 0);
     const bal = Math.max(0, total - adv);
     const status = d.pending ? 'Pending' : (bal <= 0 ? 'FULL PAID' : 'Balance Due');
-    const nextNum = String(cloudData.bills.length + 1).padStart(3, '0');
-    const billId = 'RADS-' + nextNum;
-
     const isBankDirect = d.payMethod === 'Bank Transfer';
-
-    const newBill = {
-      id: billId,
-      date: getColomboDate(),
-      customer: d.customer || '-',
-      custPhone: d.custPhone || '',
-      cashier: ui.user.name,
-      floor: d.floor,
-      payMethod: d.payMethod,
-      items: JSON.parse(JSON.stringify(d.items)),
-      serviceCharge: Number(d.serviceCharge || 0),
-      serviceNote: d.serviceNote,
-      total,
-      advance: isBankDirect ? 0 : adv,
-      bankPaid: isBankDirect ? adv : 0,
-      balance: bal,
-      status
-    };
-
-    cloudData.bills.unshift(newBill);
-
-    if (d.customer && d.customer !== '-' && d.customer.length > 2) {
-      cloudData.clientsDir = cloudData.clientsDir || [];
-      const existing = cloudData.clientsDir.find(c => c.name.toLowerCase() === d.customer.toLowerCase());
-      if (existing) { existing.jobsCount = (existing.jobsCount || 1) + 1; if (d.custPhone) existing.phone = d.custPhone; }
-      else { cloudData.clientsDir.push({ name: d.customer, phone: d.custPhone || '', addr: 'Medirigiriya', jobsCount: 1 }); }
-    }
-
-    if (bal === 0) {
-      cloudData.jobs.forEach(j => {
-        if (j.billNo && j.billNo.toUpperCase() === billId) j.steps.Payment = true;
+    // FIX 01 - එකම වෙලාවේ Bill 2ක්: Bill ID එක දැන් length එකෙන් නෙවෙයි, Time + Random එකෙන්. Transaction එකෙන් අලුත්ම Data එක අරන් Bill එක දාන නිසා එකක්වත් Overwrite වෙන්නේ නෑ.
+    const billId = 'RADS-' + Date.now().toString().slice(-6) + '-' + Math.floor(Math.random()*90+10);
+    const newBill = { id: billId, date: getColomboDate(), customer: d.customer || '-', custPhone: d.custPhone || '', cashier: ui.user.name, floor: d.floor, payMethod: d.payMethod, items: JSON.parse(JSON.stringify(d.items)), serviceCharge: Number(d.serviceCharge || 0), serviceNote: d.serviceNote, total, advance: isBankDirect ? 0 : adv, bankPaid: isBankDirect ? adv : 0, balance: bal, status };
+    try{
+      await commitUpdate(`Created Bill ${billId} (${d.payMethod}, Rs. ${total}, ${status})`, (state, person) => {
+        // Transaction ඇතුලේ අලුත්ම state එකේ Bills වලට දානවා - දෙන්නෙක් එකම වෙලාවේ දැම්මත් දෙකම බේරෙනවා
+        (state.bills ||= []).unshift(JSON.parse(JSON.stringify(newBill)));
+        if(d.fromChitId){ state.chits=(state.chits||[]).filter(c=>c.id!==d.fromChitId); }
+        if (d.customer && d.customer !== '-' && d.customer.length > 2) {
+          state.clientsDir = state.clientsDir || [];
+          const existing = state.clientsDir.find(c => c.name.toLowerCase() === d.customer.toLowerCase());
+          if (existing) { existing.jobsCount = (existing.jobsCount || 1) + 1; if (d.custPhone) existing.phone = d.custPhone; }
+          else { state.clientsDir.push({ name: d.customer, phone: d.custPhone || '', addr: 'Medirigiriya', jobsCount: 1 }); }
+        }
+        if (bal === 0) { (state.jobs||[]).forEach(j => { if (j.billNo && j.billNo.toUpperCase() === billId) j.steps.Payment = true; }); }
+        return billId;
       });
+    }catch(e){
+      // Transaction එක Abort වුණොත් (දෙන්නෙක් එකම වෙලාවේ) - ආපහු එක පාරක් Try කරන්න කියනවා, Bill එක නැති වෙන්නේ නෑ
+      if(String(e.message||'').includes('එකවර')){ if(confirm('⚠️ අනිත් Cashier එකෙන් එකම වෙලාවේ Bill එකක් Save වුණා.\nඔයාගේ Bill එක තවම Save වුණේ නෑ. ආපහු Save කරන්නද?')) return window.saveNewBill(printAfter); return; }
+      return alert(e.message);
     }
-
     if (adv > 0 && d.payMethod === 'Cash') playSoundEffect('cashIn');
-    await saveCloud(`Created Bill ${billId} (${d.payMethod}, Rs. ${total}, ${status})`);
-
-    if (printAfter) {
-      setTimeout(() => {
-        window.print();
-        ui.draftBill = {
-          customer: '', custPhone: '', date: getColomboDate(), cashier: ui.user.name, floor: ui.selectedCashierFloor, payMethod: 'Cash',
-          items: [{ baseName: '', w: '', h: '', rate: '', manualRate: false, name: '', qty: 1, price: 0 }], pending: false, serviceCharge: 0, serviceNote: '', advance: 0
-        };
-        render();
-      }, 200);
-    } else {
-      ui.draftBill = {
-        customer: '', custPhone: '', date: getColomboDate(), cashier: ui.user.name, floor: ui.selectedCashierFloor, payMethod: 'Cash',
-        items: [{ baseName: '', w: '', h: '', rate: '', manualRate: false, name: '', qty: 1, price: 0 }], pending: false, serviceCharge: 0, serviceNote: '', advance: 0
-      };
-      render();
-    }
+    window.radsPlayAlert('bill'); window.radsSpeakBill(total, bal);
+    if(d.fromChitId){ try{ window.radsNotify && window.radsNotify('✅ Chit Bill වුණා', `${d.fromChitNo||''} Chit එක Bill වුණා - ${billId}`); }catch(e){} }
+    const resetDraft = () => { ui.draftBill = { customer: '', custPhone: '', date: getColomboDate(), cashier: ui.user.name, floor: ui.selectedCashierFloor, payMethod: 'Cash', items: [{ baseName: '', w: '', h: '', rate: '', manualRate: false, name: '', qty: 1, price: 0 }], pending: false, serviceCharge: 0, serviceNote: '', advance: 0 }; render(); };
+    if (printAfter) { setTimeout(() => { window.print(); resetDraft(); }, 200); } else { resetDraft(); }
   };
 
   window.downloadZeroStoragePDF = (elementId, filename) => {
@@ -1461,6 +1624,38 @@ window.withdrawMyTeaMoney = async (staffId) => {
     reader.readAsText(file);
   };
 
+
+  // ---- 6-Month PDF Book Backup + Data 0 ----
+  window.radsBackupPDFBook = () => {
+    const bills=[...(cloudData.bills||[])].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    if(!bills.length) return alert('Backup කරන්න බිල් නෑ.');
+    const total=bills.reduce((s,b)=>s+Number(b.total||0),0);
+    const paid=bills.reduce((s,b)=>s+Number(b.advance||0)+Number(b.bankPaid||0),0);
+    const from=bills[0]?.date||'', to=bills[bills.length-1]?.date||'';
+    const win=window.open('', '_blank');
+    win.document.write(`<html><head><title>RADS Bill Book ${from} to ${to}</title><style>body{font-family:Arial;font-size:11px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px;text-align:left}h1{text-align:center} .page{page-break-after:always} @media print{.no-print{display:none}}</style></head><body>
+    <button class="no-print" onclick="window.print()" style="padding:10px 20px;background:#000;color:#fff;border-radius:8px">🖨️ Print / Save as PDF - Book එක</button>
+    <h1>ROSHAN ADVERTISING SERVICES (PVT) LTD.</h1><p style="text-align:center"><b>BILL BOOK - ${from} සිට ${to} දක්වා</b><br/>Medirigiriya • Total Bills: ${bills.length} | Total: Rs.${total.toLocaleString()} | Paid: Rs.${paid.toLocaleString()}</p>
+    <table><tr><th>#</th><th>Date</th><th>Bill No</th><th>Customer</th><th>Items</th><th>Cashier</th><th>Total</th><th>Paid</th><th>Balance</th></tr>
+    ${bills.map((b,i)=>`<tr><td>${i+1}</td><td>${b.date||''}</td><td>${b.id}</td><td>${(b.customer||'').replace(/</g,'&lt;')}</td><td>${(b.items||[]).map(it=>it.name).join(', ')}</td><td>${b.cashier||''}</td><td>${Number(b.total||0).toLocaleString()}</td><td>${(Number(b.advance||0)+Number(b.bankPaid||0)).toLocaleString()}</td><td>${Number(b.balance||0).toLocaleString()}</td></tr>`).join('')}
+    </table><p>--- End of Book ---</p></body></html>`);
+    win.document.close();
+  };
+  window.radsBackupAndResetZero = async () => {
+    const today=getColomboDate();
+    const isDec31=today.endsWith('12-31'), isJun30=today.endsWith('06-30');
+    const label=isDec31?'Dec 31 - වසර අවසානය (Jan 01 ඉදන් 0)':isJun30?'Jun 30 - මාස 6 අවසානය (Jul 01 ඉදන් 0)':'6-Month Backup';
+    if(!confirm(`📕 මුලින්ම PDF Book Backup එක අරගෙනද?\n\n${label}\n\nBackup අරන් ඉවර නම් OK ඔබන්න - ඊට පස්සේ Bills, Expenses, Bank Transfers ඔක්කොම 0 වෙලා, Jan 01 / Jul 01 ඉදන් අලුතෙන් පටන් ගනී. Staff / Rate Card / Customers නැති වෙන්නේ නෑ.`)) return;
+    if(!confirm('⚠️ ඇත්තටම Data 0 කරන්නද? මේක ආපහු ගන්න බෑ. PDF Book එක save කරගත්තාද?')) return;
+    const mStats=calcMonthlyStats();
+    // Keep staff, rates, clients, stock - clear only transactional data
+    cloudData.sixMonthSummary={halfYearIncome:0, halfYearExpenses:0, lastResetDate:today, lastResetLabel:label};
+    cloudData.bills=[]; cloudData.extraWorks=[]; cloudData.teaTransfers=[]; cloudData.bankTransfers=[]; cloudData.chits=[]; cloudData.jobs=(cloudData.jobs||[]).filter(j=>!j.steps?.JobComplete);
+    await saveCloud('6-Month Backup & Reset to 0 - '+label);
+    alert('✅ Backup ඉවරයි! Data 0 වුණා. අද ඉදන් අලුතෙන් පටන් ගන්න.');
+    render();
+  };
+
   window.executeSixMonthBackupAndReset = async () => {
     const mStats = calcMonthlyStats();
     const backupData = JSON.stringify(cloudData, null, 2);
@@ -1697,7 +1892,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
                 class="w-full mt-1 px-3 py-2.5 rounded-xl bg-white text-gray-900 font-bold text-sm focus:outline-none" />
             </div>
             <button onclick="loginByName()" class="w-full bg-[#E31E24] hover:bg-red-700 text-white font-black py-2.5 rounded-xl text-sm">Login</button>
-            <p class="text-[11px] text-gray-400 text-center">නම Drop Down එකෙන් තෝරන්න, නැත්නම් ගහද්දි එන List එකෙන් තෝරන්න → Password ගහලා Login ඔබන්න.</p>
+            <p class="text-[11px] text-gray-400 text-center">🔔 Chrome එකේ Notifications Allow කරලා තියෙනවා නම්, Family ට Approve Alert එක Windows Notification එකක් විදියට එයි (WhatsApp Web වගේ).<br/>නම Drop Down එකෙන් තෝරන්න, නැත්නම් ගහද්දි එන List එකෙන් තෝරන්න → Password ගහලා Login ඔබන්න.</p>
           </div>
 
           <div class="text-center text-[11px] text-gray-500 pt-4">
@@ -1729,7 +1924,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
       { id: 'payroll', icon: '💳', label: 'Payroll & OT', allow: isManagerOrCashier(u) },
       { id: 'leave', icon: '📅', label: 'Leave Roster', badge: isBossOrFamily(u) ? pendingLeavesCount : 0, allow: true },
       { id: 'messages', icon: '💬', label: 'Team Chat & WA', allow: true },
-      { id: 'report', icon: '📊', label: '6PM Report', allow: isManagerOrCashier(u) },
+      { id: 'report', icon: '📊', label: 'Reports', allow: isManagerOrCashier(u) },
       { id: 'yard', icon: '🏗️', label: 'Yard Stock', allow: true },
       { id: 'plates', icon: '🚘', label: 'Number Plate', allow: isBillingRole() },
       { id: 'sales', icon: '📈', label: 'ආදායම් වාර්තා', allow: isBillingRole() },
@@ -1792,11 +1987,11 @@ window.withdrawMyTeaMoney = async (staffId) => {
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            ${isBossOrFamily(u)?`<button onclick="radsManageStaff()">👥 සේවකයන් කළමනාකරණය</button>`:""}
+            ${isBossOrFamily(u)?`<button onclick="radsManageStaff()">👥 සේවකයන් කළමනාකරණය ${(cloudData.pendingStaff||[]).length?`🔔 ${cloudData.pendingStaff.length} Pending`:''}</button>`:""}
             ${getNavItems().filter(n=>headerPages.includes(n.id)&&n.id!=='profile').map(headerIcon).join('')}
             ${headerIcon(getNavItems().find(n=>n.id==='profile'))}
             ${isBossOrFamily(u) ? `<button onclick="ui.tvMode=true; render();" class="bg-black/70 border border-gray-600 px-2.5 py-1.5 rounded-lg text-[11px] font-black">📺 TV</button>` : ''}
-            <button onclick="document.getElementById('radsGetApp')?.showModal()" class="bg-white text-[#E31E24] px-2.5 py-1.5 rounded-lg text-[11px] font-black">📱 Get App</button><button onclick="logout()" class="bg-[#E31E24] hover:bg-red-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">Logout</button>
+            <button onclick="radsRateCalc()" title="Rate Calculator" aria-label="Rate Calculator" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📐</button><button onclick="radsOpenChits()" title="Send Chit" aria-label="Send Chit" class="relative bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px] font-black">🧾${(cloudData.chits||[]).length?`<sup class="absolute -top-1 -right-1 rounded bg-amber-400 text-black px-1 text-[9px]">${(cloudData.chits||[]).length}</sup>`:''}</button><button onclick="radsEnableNotifications()" class="bg-amber-400 text-black px-2.5 py-1.5 rounded-lg text-[11px] font-black">🔔 Notifications</button><button onclick="document.getElementById('radsGetApp')?.showModal()" class="bg-white text-[#E31E24] px-2.5 py-1.5 rounded-lg text-[11px] font-black">📱 Get App</button><button onclick="logout()" class="bg-[#E31E24] hover:bg-red-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">Logout</button>
           </div>
         </div>
       </div>
@@ -2049,6 +2244,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
               ${(cloudData.clientsDir || []).map(c => `<option value="${txt(c.name)}">${txt(c.phone)}</option>`).join('')}
             </datalist>
 
+            <div style="font-size:10px;font-weight:800;color:#666;margin-bottom:2px">Head Office - Medirigiriya</div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div class="col-span-2">
                 <label class="text-[11px] font-bold">Customer Name (Optional)</label>
@@ -2081,6 +2277,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
               ${cloudData.rates.map(r => `<option value="${r.name}">${r.isSqft ? `10-: Rs.${r.u10m} | 10+: Rs.${r.u10p}` : `Rs.${r.u10m}`}</option>`).join('')}
             </datalist>
 
+            <div class="rads-cashier-inline"><span>💰 Cashier</span>${['Ground','Upper','Counter3'].map(f=>`<button type="button" class="${d.floor===f?'sel':''}" onclick="ui.draftBill.floor='${f}'; ui.selectedCashierFloor='${f}'; if(ui.draftBill.items[0])ui.draftBill.items[0].floor='${f}'; render();">${f==='Ground'?'GROUND':f==='Upper'?'UPPER A':'UPPER B'}</button>`).join('')}</div>
             <div class="space-y-2">
               <div class="flex justify-between items-center">
                 <span class="text-xs font-black">Items (Auto Rate හෝ Manual Rate / Direct Price)</span>
@@ -2091,21 +2288,12 @@ window.withdrawMyTeaMoney = async (staffId) => {
                 const nextRowOrSvc = (idx + 1 < d.items.length) ? `draftBill_item_${idx + 1}` : 'bill_svc_charge';
                 return `
                   <div class="bg-gray-50 p-2 rounded-xl border grid grid-cols-12 gap-1.5 items-end">
-                    <div class="col-span-4 sm:col-span-1">
-                      <label class="text-[9px] font-bold text-gray-500 block">Cashier</label>
-                      <select onchange="ui.draftBill.items[${idx}].floor=this.value; ${idx===0?'ui.draftBill.floor=this.value; ui.selectedCashierFloor=this.value; ':''}render();"
-                        title="මේ Item එකේ Cashier එක" class="w-full border rounded px-1 py-1.5 text-xs font-black bg-blue-50">
-                        ${cashierOptions(it.floor||d.floor)}
-                      </select>
-                    </div>
                     <div class="col-span-8 sm:col-span-3">
                       <label class="text-[9px] font-bold text-gray-500 block">Item Name</label>
                       <input id="draftBill_item_${idx}" list="rate_items_list" type="text" value="${txt(it.baseName || it.name)}" placeholder="👆 List එකෙන් තෝරන්න — Flex (6 Pass)..."
                         onchange="onBillItemSelect(${idx}, this.value, 'draftBill')"
                         onkeydown="handleBillEnter(event, 'draftBill_w_${idx}')"
                         class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-white ${!String(it.baseName||it.name||'').trim()?'rads-field-error':''}" />
-                      ${!String(it.baseName||it.name||'').trim()?`<div class="rads-smart-hint">⚠️ Item එක තාම තෝරලා නැහැ — “Flex (6 Pass)” කියන්නේ placeholder එකක් විතරයි. List එකෙන් එකක් තෝරන්න.</div>`:''}
-                      ${String(it.baseName||it.name||'').trim()&&Number(it.w||0)<=0&&Number(it.h||0)<=0&&it.price<=0?`<div class="rads-smart-hint">👉 W × H දාන්න — එතකොට Rate එකයි Price එකයි auto හැදෙනවා.</div>`:''}
                     </div>
                     <div class="col-span-3 sm:col-span-1">
                       <label class="text-[9px] font-bold text-gray-500 block text-center">W</label>
@@ -2167,11 +2355,6 @@ window.withdrawMyTeaMoney = async (staffId) => {
               </div>
             </div>
 
-            <div class="bg-amber-50 border border-amber-300 p-2 rounded-lg flex items-center gap-2">
-              <input type="checkbox" id="chk_pend" ${d.pending ? 'checked' : ''} onchange="ui.draftBill.pending=this.checked; if(this.checked){ui.draftBill.advance=0;ui.draftBill.cashTendered='';} render();" />
-              <label for="chk_pend" class="text-xs font-black text-amber-950">Pending (ණයට — සල්ලි දුන්නේ නෑ / Advance = 0)</label>
-            </div>
-
             <div class="grid grid-cols-3 gap-2">
               <div class="bg-gray-100 p-2 rounded-lg">
                 <span class="text-[10px] font-bold block">TOTAL</span>
@@ -2190,12 +2373,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
               </div>
             </div>
 
-            ${(() => { const named=d.items.every(i=>String(i.name||i.baseName||'').trim()); const why=!named?'Item එකක් තෝරන්න — List එකෙන් තෝරන්න':total<=0?'W × H / Price දාන්න — Total එක තාම 0':(!d.pending&&adv<=0)?'Paid / Advance දාන්න — නැත්නම් Pending tick කරන්න':''; return why?`<div class="rads-smart-hint">⏭️ ඊළඟට: ${why}</div>`:`<div class="rads-smart-ok">✅ හරි — Save කරන්න පුළුවන්. Total Rs. ${currency(total)} · Paid Rs. ${currency(adv)} · Balance Rs. ${currency(bal)}</div>`; })()}
-            <div class="flex flex-wrap gap-2">
-              <button type="button" class="rads-smart-btn" ${total<=0?'disabled':''} onclick="radsSmartFullPaid()">✅ සම්පූර්ණ ගෙවීම (Paid = Total)</button>
-              <button type="button" class="rads-smart-btn" onclick="radsSmartPending()">⏳ ගෙවීමක් නැහැ (Pending)</button>
-              ${d.cashTendered?`<button type="button" class="rads-smart-btn" onclick="radsSmartClearCash()">🧹 දුන්න Cash අයින් කරන්න</button>`:''}
-            </div>
+            
             <div id="bill_cash_change_box" ${d.pending||d.payMethod!=='Cash'?'hidden':''}>
               <div class="grid grid-cols-2 gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
                 <label for="bill_cash_tendered" class="text-xs font-bold">Customer දුන්න Cash
@@ -2212,12 +2390,6 @@ window.withdrawMyTeaMoney = async (staffId) => {
               </div>
             </div>
 
-                        <div>
-              <div class="text-[11px] font-black text-gray-700 mb-1">💰 Cashier</div>
-              <div class="grid grid-cols-3 gap-2">
-                ${['Ground','Upper','Counter3'].map(f=>`<button type="button" onclick="ui.draftBill.floor='${f}'; ui.selectedCashierFloor='${f}'; if(ui.draftBill.items[0])ui.draftBill.items[0].floor='${f}'; render();" class="w-full px-2 py-3 rounded-xl text-sm font-black border-2 ${d.floor===f?'bg-blue-600 text-white ring-4 ring-blue-300 border-blue-800':'bg-white border-gray-300 text-gray-800'}">${d.floor===f?'✓ ':''}${f==='Ground'?'⬇️ GROUND':f==='Upper'?'⬆️ UPPER A':'⬆️ UPPER B'}</button>`).join('')}
-              </div>
-            </div>
 <div class="flex flex-wrap gap-2">
               <button class="rads-review-entry" ${(() => { const named=d.items.every(i=>String(i.name||i.baseName||'').trim()); const ok=named&&total>0&&(d.pending||adv>0); return ok?'':'disabled title="Item / Total / Paid එකක් අඩුයි — උඩින් පෙන්නන ඊළඟ පියවර බලන්න" style="opacity:.45"'; })()} onclick="saveNewBill(false)" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2 rounded-xl text-xs">Save Bill</button>
               <button id="btn_save_print_bill" ${(() => { const named=d.items.every(i=>String(i.name||i.baseName||'').trim()); const ok=named&&total>0&&(d.pending||adv>0); return ok?'':'disabled title="Item / Total / Paid එකක් අඩුයි — උඩින් පෙන්නන ඊළඟ පියවර බලන්න" style="opacity:.45"'; })()} onclick="saveNewBill(true)" class="bg-black hover:bg-gray-800 focus:ring-4 focus:ring-red-400 text-white font-black px-3 py-2 rounded-xl text-xs">🖨️ Save & Print (72mm)</button>
@@ -3041,18 +3213,50 @@ window.withdrawMyTeaMoney = async (staffId) => {
     const roshanPhone = cloudData.staff.find(s => s.id === 'PC01')?.tel || '+94776514284';
     const swarnaPhone = cloudData.staff.find(s => s.id === 'PC14')?.tel || '+94777299290';
 
-    const detailedWaMsg = `📊 *ROSHAN ADVERTISING — DETAILED DAILY REPORT (${today})*\n\n*1. INCOME BREAKDOWN:*\n${todayBills.map(b => `• ${b.id} (${b.customer}): Rs.${(b.advance||0)+(b.bankPaid||0)} [${b.payMethod||'Cash'}]`).join('\n') || '• No Bills'}\n\n*2. EXPENSES BREAKDOWN:*\n${todayExpenses.map(e => `• ${e.reason} (${e.person}): Rs.${e.amount}`).join('\n') || '• No Expenses'}\n\n*3. SUMMARY TOTALS:*\n💰 Cash Drawer: Rs. ${bals.Total}\n🏦 Bank Transfers: Rs. ${bals.todayBankIncome}\n💸 Expenses: Rs. ${bals.todayExpenses}\n📈 Month Net (1-30): Rs. ${mStats.mNet}`;
+    const detailedWaMsg = `📊 *ROSHAN ADVERTISING — DETAILED DAILY REPORT (${today})*\n\n*1. INCOME BREAKDOWN:*\n${todayBills.map(b => `• ${b.id} (${b.customer}): Rs.${(b.advance||0)+(b.bankPaid||0)} [${b.payMethod||'Cash'}]`).join('\n') || '• No Bills'}\n\n*2. EXPENSES BREAKDOWN:*\n${todayExpenses.map(e => `• ${e.reason} (${e.person}): Rs.${e.amount}`).join('\n') || '• No Expenses'}\n\n*3. SUMMARY TOTALS:*\n💰 Cash Drawer: Rs. ${bals.Total}\n🧾 Cashier 01 Ground: Rs. ${bals.Ground}\n🧾 Cashier 02 Upper A: Rs. ${bals.Upper}\n🧾 Cashier 03 Upper B: Rs. ${bals.Counter3}\n🏦 Bank Transfers: Rs. ${bals.todayBankIncome}\n💸 Expenses: Rs. ${bals.todayExpenses}\n📈 Month Net (1-30): Rs. ${mStats.mNet}`;
 
     return `
       <div class="max-w-4xl mx-auto p-4 space-y-4">
         <div class="bg-white p-4 rounded-2xl shadow border flex flex-wrap justify-between items-center gap-2">
-          <h2 class="font-black text-sm">🖨️ DETAILED EVENING REPORT (A4 / 72mm) & BACKUP</h2>
+          <h2 class="font-black text-sm">🖨️ DAILY REPORT (A4 / 72mm) & BACKUP</h2>
           <div class="flex flex-wrap gap-1.5">
             <button onclick="openWhatsApp('${roshanPhone}', \`${detailedWaMsg}\`)" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold">📲 Send to Roshan</button>
             <button onclick="openWhatsApp('${swarnaPhone}', \`${detailedWaMsg}\`)" class="bg-teal-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold">📲 Send to Swarna</button>
             <button onclick="window.print()" class="bg-black text-white px-3 py-1.5 rounded-lg text-xs font-bold">🖨️ Print A4 Report</button>
             <button onclick="executeSixMonthBackupAndReset()" class="bg-[#E31E24] text-white px-3 py-1.5 rounded-lg text-xs font-black">💾 Download Backup</button>
           </div>
+        </div>
+
+        <div class="bg-white border p-3 rounded-2xl flex flex-wrap gap-2 text-xs font-bold">
+          <span class="self-center">⚡ Quick Tools:</span>
+          <button onclick="radsRateCalc()" class="bg-black text-white px-3 py-1.5 rounded-lg">📐 Rate Calculator</button>
+          <button onclick="radsCheckStockAlert()" class="bg-amber-400 text-black px-3 py-1.5 rounded-lg">📦 Stock Check</button>
+          <button onclick="radsAuto6PM()" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg">📊 6PM Report WhatsApp</button>
+          <button onclick="alert('Loyalty: Customer නම Bill එකේ ගහපු ගමන්, එයා කී පාරක් ඇවිල්ලාද, මුලු ගාන කීයද කියලා Bill එකේ පෙන්නනවා.')" class="bg-blue-600 text-white px-3 py-1.5 rounded-lg">⭐ Loyalty Info</button>
+        </div>
+        <div class="bg-[#111] text-white p-3 rounded-2xl flex flex-wrap gap-2 text-xs font-bold">
+          <span class="self-center">🚀 SUPER UPDATES:</span>
+          <button onclick="radsSetTarget()" class="bg-amber-400 text-black px-3 py-1.5 rounded-lg">🎯 Daily Target</button>
+          <button onclick="radsSearchBill()" class="bg-white text-black px-3 py-1.5 rounded-lg">🔍 Bill Search</button>
+          <button onclick="radsTopCustomers()" class="bg-yellow-500 text-black px-3 py-1.5 rounded-lg">⭐ Top Customers</button>
+          <button onclick="radsDuplicateLastBill()" class="bg-cyan-500 text-black px-3 py-1.5 rounded-lg">📋 Duplicate Bill</button>
+          <button onclick="radsOfferDiscount()" class="bg-pink-500 text-white px-3 py-1.5 rounded-lg">💸 Discount</button>
+          <button onclick="radsQuickExpense()" class="bg-red-500 text-white px-3 py-1.5 rounded-lg">💸 Quick Expense</button>
+          <button onclick="radsCustomerHistory()" class="bg-emerald-500 text-white px-3 py-1.5 rounded-lg">👤 Customer History</button>
+          <button onclick="radsMonthlyChart()" class="bg-purple-500 text-white px-3 py-1.5 rounded-lg">📈 Monthly Chart</button>
+          <button onclick="radsBackupReminder()" class="bg-gray-200 text-black px-3 py-1.5 rounded-lg">💾 Backup Reminder</button>
+        </div>
+        </div>
+        <div class="bg-amber-50 border-2 border-amber-400 p-4 rounded-2xl space-y-2">
+          <h3 class="font-black text-sm">📕 6-MONTH BACKUP - BILL BOOK (PDF) + DATA 0</h3>
+          <p class="text-xs text-gray-700">දවසට දත්ත එකතු වෙනකොට System එක බර වෙනවා. ඒ නිසා <b>මාස 6න් 6ට</b> - <b>Jun 30</b> සහ <b>Dec 31</b> - මේකෙන් Backup අරන් Data 0 කරන්න. <b>Dec 31</b> Backup ගත්තම <b>Jan 01 ඉදන් 0</b> ඉදන්, <b>Jun 30</b> Backup ගත්තම <b>Jul 01 ඉදන් 0</b> ඉදන් පටන් ගන්නවා.</p>
+          <p class="text-xs">Bills: <b>${(cloudData.bills||[]).length}</b> | Staff / Rate Card / Customers නැති වෙන්නේ නෑ. Bills, Expenses, Bank Transfers විතරක් 0 වෙනවා.</p>
+          ${(getColomboDate().endsWith('12-31')||getColomboDate().endsWith('06-30'))?`<p class="text-xs font-black text-red-700">⚠️ අද ${getColomboDate().endsWith('12-31')?'Dec 31 - වසර අවසානය!':'Jun 30 - මාස 6 අවසානය!'} අදම Backup අරගෙන Data 0 කරන්න.</p>`:''}
+          <div class="flex flex-wrap gap-2">
+            <button onclick="radsBackupPDFBook()" class="bg-black text-white px-4 py-2 rounded-xl text-xs font-black">📕 PDF Book Backup - Bills ඔක්කොම (Print / Save PDF)</button>
+            <button onclick="radsBackupAndResetZero()" class="bg-[#E31E24] text-white px-4 py-2 rounded-xl text-xs font-black">🔄 Backup ඉවරයි - Data 0 කරන්න</button>
+          </div>
+          <p class="text-[10px] text-gray-500">Step 1: PDF Book ඔබලා Print → Save as PDF කරලා Book එක save කරගන්න. Step 2: Data 0 කරන්න ඔබන්න.</p>
         </div>
 
         <div id="report-print-area" class="bg-white p-6 rounded-2xl shadow border space-y-4 text-xs">
@@ -3082,8 +3286,24 @@ window.withdrawMyTeaMoney = async (staffId) => {
             </table>
           </div>
 
+          <div class="bg-white p-3 rounded-xl border space-y-1">
+            <h3 class="font-black text-xs mb-1">2B. CASHIER WISE - 6PM REPORT (Cashier 01 / 02 / 03 වෙන් වෙන් වශයෙන්)</h3>
+            <table class="w-full border-collapse text-[11px]">
+              <tr class="border-b font-bold"><th class="p-1 text-left">Cashier</th><th class="p-1 text-right">Today Income</th><th class="p-1 text-right">Today Expenses</th><th class="p-1 text-right">Balance</th></tr>
+              ${['Ground','Upper','Counter3'].map(f=>{
+                const label = f==='Ground'?'Cashier 01 - Ground':f==='Upper'?'Cashier 02 - Upper A':'Cashier 03 - Upper B';
+                const inc = paymentRows(cloudData).filter(pr=>pr.date===today && normalizeFloor(pr.floor||pr.cashierFloor||'')===f).reduce((s,pr)=>s+Number(pr.amount||0),0);
+                const exp = (cloudData.extraWorks||[]).filter(e=>e.date===today && !e.voidDetails && normalizeFloor(e.floor)===f).reduce((s,e)=>s+Number(e.amount||0),0);
+                const bal = bals[f]||0;
+                return `<tr class="border-b"><td class="p-1 font-bold">${label}</td><td class="p-1 text-right text-green-700 font-bold">Rs.${inc.toLocaleString()}</td><td class="p-1 text-right text-red-700">Rs.${exp.toLocaleString()}</td><td class="p-1 text-right font-black">Rs.${bal.toLocaleString()}</td></tr>`;
+              }).join('')}
+            </table>
+            <p class="text-[10px] text-gray-500">Cashier 03 = Upper B (Counter3) - වෙන් වශයෙන් පෙන්වයි.</p>
+          </div>
+
           <div class="bg-gray-50 p-3 rounded-xl border space-y-1">
             <h3 class="font-black text-xs mb-1">3. SUMMARY TOTALS (අවසාන ශේෂයන්)</h3>
+            <div class="bg-white border rounded-xl p-2"><div class="flex justify-between text-xs font-bold"><span>🎯 අද Target: Rs. ${(window.radsDailyTarget||50000).toLocaleString()}</span><span>අද Income: Rs. ${bals.todayCashIncome.toLocaleString()} (${Math.round(bals.todayCashIncome/(window.radsDailyTarget||50000)*100)}%)</span></div><div class="w-full bg-gray-200 rounded-full h-3 mt-1"><div class="bg-emerald-500 h-3 rounded-full" style="width:${Math.min(100, Math.round(bals.todayCashIncome/(window.radsDailyTarget||50000)*100))}%"></div></div></div>
             <div class="flex justify-between"><span>Today Cash Received:</span><b>Rs. ${bals.todayCashIncome}</b></div>
             <div class="flex justify-between"><span>Today Bank Transfers Received:</span><b>Rs. ${bals.todayBankIncome}</b></div>
             <div class="flex justify-between"><span>Family withdrawals:</span><b>Rs. ${bals.todayWithdrawals}</b></div><div class="flex justify-between"><span>Today Expenses & Tea Deducted:</span><b>Rs. ${bals.todayExpenses + bals.todayTeaDeducted}</b></div>
@@ -3478,7 +3698,7 @@ function takeBillSnapshot() {
   d.balance = fixed(d.total-d.paid);
   d.date = todayISO();
   d.time = getColomboNow().toTimeString().slice(0,5); // V12: bill එකේ වෙලාව
-  d.branch ||= 'Medirigiriya';
+  d.branch='Medirigiriya';
   d.cashier=ui.user.name;
   return d;
 }
@@ -4019,9 +4239,68 @@ window.radsStockChange = async (index,mode) => {
 };
 window.updateStockItem=(index,delta)=>radsStockChange(index,delta>0?'add':'use');
 const staffRoles=['Cashier','Cashire','Designer','Account','Management','Printing Operator','Sticker Worker','Yard Job'];
+
+
+// ---- Windows Notification (Chrome App style - like WhatsApp Web) ----
+window.radsNotify = (title, body) => {
+  try{
+    if(!('Notification' in window)) return;
+    if(Notification.permission === 'granted'){
+      const n = new Notification(title, {body: body||'', icon: 'https://cdn-icons-png.flaticon.com/512/5962/5962463.png', tag: 'rads-alert'});
+      n.onclick = () => { window.focus(); n.close(); };
+      return;
+    }
+    if(Notification.permission !== 'denied'){
+      // Don't auto-popup on every render, only when user clicks Enable
+    }
+  }catch(e){}
+};
+window.radsEnableNotifications = async () => {
+  try{
+    if(!('Notification' in window)){ alert('මේ Browser එකේ Notification support නෑ. Chrome එකෙන් open කරන්න.'); return; }
+    const perm = await Notification.requestPermission();
+    if(perm === 'granted'){
+      new Notification('ROSHAN ADVERTISING', {body: '✅ Notifications ON - Chrome minimize කරලා තිබ්බත් Alert එයි.'});
+      alert('✅ Notifications ON!');
+    } else {
+      alert('❌ Notifications Block වුණා. Chrome එකේ Address bar එකේ 🔔 icon එකෙන් Allow කරන්න.');
+    }
+    render();
+  }catch(e){ alert('Notification on කරන්න බැරි වුණා: '+e.message); }
+};
+window.radsNotifyPendingStaff = (name, role, by) => {
+  window.radsNotify('🔔 NEW MEMBER APPROVAL', `${by} - ${name} (${role}) ඇඩ් කරා. Family Approve කරන්න.`);
+};
+window.radsApprovePending = async (pendId) => {
+  if(!isBossOrFamily(ui.user)) return alert('Approve අයිතිය Family ට විතරයි.');
+  try{
+    await commitUpdate('Staff Approved · '+pendId,(state,actor)=>{
+      if(!isBossOrFamily(actor)) throw Error('Family Approve අවශ්‍යයි.');
+      const idx=(state.pendingStaff||[]).findIndex(p=>p.id===pendId);
+      if(idx<0) throw Error('Request එක හමු වුණේ නැහැ.');
+      const p=state.pendingStaff[idx];
+      state.pendingStaff.splice(idx,1);
+      state.staff.push({id:nextId(state.staff,'PC',2),name:p.name,role:p.role,tel:p.tel||'',email:p.email||'',addr:p.addr||'',pass:p.pass,isFamily:false,regDate:todayISO(),bday:'',photo:'',sector:p.role,basicSalary:0,commission:0,teaEarned:0,teaTaken:0,advance:0,leaves:0,profileEdited:true});
+    });
+    window.radsPlayAlert('approval'); window.radsNotify('✅ Member Approved', 'New member add වුණා.'); alert('✅ Approved - Member Add වුණා.');
+    radsManageStaff();
+  }catch(e){ alert(e.message); }
+};
+window.radsRejectPending = async (pendId) => {
+  if(!isBossOrFamily(ui.user)) return alert('Family ට විතරයි.');
+  if(!confirm('Reject කරන්නද?')) return;
+  try{
+    await commitUpdate('Staff Request Rejected',(state,actor)=>{
+      if(!isBossOrFamily(actor)) throw Error('Family අවශ්‍යයි.');
+      state.pendingStaff=(state.pendingStaff||[]).filter(p=>p.id!==pendId);
+    });
+    radsManageStaff();
+  }catch(e){ alert(e.message); }
+};
 window.radsManageStaff = () => {
   if(!isBossOrFamily(ui.user))return;
   review.innerHTML=`<h2>සේවකයන් කළමනාකරණය</h2>
+    ${(cloudData.pendingStaff||[]).length?`<div class="bg-amber-50 border-2 border-amber-400 p-3 rounded-xl mb-3"><h3 class="font-black text-sm">🔔 Pending Approvals (${(cloudData.pendingStaff||[]).length}) - Family Approve කරන්න</h3>${(cloudData.pendingStaff||[]).map(p=>`<div class="flex justify-between items-center border-b py-2 text-xs"><span><b>${txt(p.name)}</b> (${txt(p.role)}) - Requested by ${txt(p.requestedBy||'')} on ${txt(p.date||'')}</span><span class="flex gap-1"><button onclick="radsApprovePending('${p.id}')" class="bg-emerald-600 text-white px-2 py-1 rounded font-bold">✅ Approve</button><button onclick="radsRejectPending('${p.id}')" class="bg-red-600 text-white px-2 py-1 rounded font-bold">❌ Reject</button></span></div>`).join('')}</div>`:''}
     <div class="flex flex-wrap gap-2 mb-3">
       <input type="search" class="border rounded-lg p-2 grow" placeholder="නම, ID හෝ තනතුර" aria-label="සේවකයන් සොයන්න" data-search>
       <button type="button" class="bg-emerald-700 text-white px-3 py-2 rounded-lg" data-add>+ අලුත් සේවකයෙක්</button>
@@ -4066,7 +4345,9 @@ window.radsManageStaff = () => {
 };
 
 window.radsStaff = (mode,id) => {
-  if(!isBossOrFamily(ui.user))return alert('Boss login අවශ්‍යයි.');
+  if(mode!=='add' && !isBossOrFamily(ui.user))return alert('Boss login අවශ්‍යයි.');
+  // Add: anyone can request, Family approves
+
   if(mode==='edit'&&!id)return radsManageStaff();
   const adding=mode==='add';
   const entry=cloudData.staff.find(s=>s.id===id&&!s.isFamily);
@@ -4096,7 +4377,14 @@ window.radsStaff = (mode,id) => {
     const details={name,role,tel:fields.tel.value.trim(),email:fields.email.value.trim(),addr:fields.addr.value.trim()};
     submit.disabled=true;
     try{
-      await commitUpdate(adding?'Staff added':'Staff edited · '+id,(state,actor)=>{
+      const isRequesterFamily = isBossOrFamily(ui.user);
+      await commitUpdate(adding?(isRequesterFamily?'Staff added':'Staff Approval Request'):'Staff edited · '+id,(state,actor)=>{
+        if(adding && !isRequesterFamily){
+          // Pending approval - NOT added yet
+          (state.pendingStaff ||= []).push({id:'PEND-'+Date.now(),...details,pass:password,requestedBy:actor?.name||'Unknown',requestedById:actor?.id||'',date:todayISO(),status:'Pending Approval'});
+          (state.teamMessages ||= []).unshift({id:uuid(),date:todayISO(),from:actor?.name||'Staff',text:`🔔 NEW MEMBER APPROVAL: ${details.name} (${details.role}) - ${actor?.name} විසින් ඇඩ් කරා. Family Approve කරාම විතරක් Add වේ.`,type:'staff_approval'});
+          return;
+        }
         if(!isBossOrFamily(actor))throw Error('Boss access අවශ්‍යයි.');
         if(adding){
           state.staff.push({id:nextId(state.staff,'PC',2),...details,pass:password,isFamily:false,regDate:todayISO(),bday:'',photo:'',sector:role,basicSalary:0,commission:0,teaEarned:0,teaTaken:0,advance:0,leaves:0,profileEdited:true});
@@ -4109,7 +4397,7 @@ window.radsStaff = (mode,id) => {
         Object.assign(member,details,{profileEdited:true});
         if(password)member.pass=password;
       });
-      radsManageStaff();
+      if(adding && !isBossOrFamily(ui.user)){ window.radsNotifyPendingStaff(details.name, details.role, ui.user?.name||'Staff'); alert('✅ Request යැව්වා! Family Approve කරාම තමයි Member Add වෙන්නේ. Family ට Windows Notification එකක් යනවා (Notifications ON නම්).'); if(review.open) review.close(); render(); return; } radsManageStaff();
     }catch(err){error.textContent=err.message;submit.disabled=false;}
   };
   if(!review.open)review.showModal();
@@ -4483,14 +4771,14 @@ function cashierMonitor(balances, readOnly=false) {
         <p class="text-xs">${label}</p><strong class="block mt-1 text-base sm:text-xl">${money(amount)}</strong>
       </div>`).join('')}
     </div>
-    <h3 class="font-black">Counter අනුව Cash Balance</h3><p class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-300 rounded-lg px-2 py-1.5">🔵 Blue වෙලා ✓ SELECTED කියලා තියෙන එක තමයි දැන් තෝරලා තියෙන Cashier එක — <span id="rads-sel-cashier-name"></span></p>
+    <h3 class="font-black">Counter අනුව Cash Balance</h3><p class="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-300 rounded-lg px-2 py-1.5">✓ SELECTED — <span id="rads-sel-cashier-name"></span></p>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
       ${counters.map(([id,label])=>{
         const content=`<span class="block break-words text-xs">${txt(label)}</span>
           <strong class="block ${balances[id]<0?'text-red-700':''}">${money(balances[id])}</strong>`;
         const isSel=id===ui.selectedCashierFloor;
         const className=isSel?'rounded-lg border p-2 text-left rads-counter-selected':'rounded-lg border bg-white p-2 text-left';
-        const content2=isSel?`<span class="rads-selected-badge">✓ SELECTED - මේ Cashier එක තෝරලා තියෙන්නේ</span>`+content:content;
+        const content2=isSel?`<span class="rads-selected-badge">✓ SELECTED</span>`+content:content;
         return readOnly?`<div class="${className}">${content2}</div>`:
           `<button type="button" data-monitor-counter="${txt(id)}" aria-pressed="${isSel}"
             class="${className} hover:border-blue-600">${content2}</button>`;
@@ -4933,24 +5221,22 @@ render = function(){
       const plateIndex=d.items.findIndex(isPlate);
       const plate=d.items[plateIndex];
       const vehicle=vehicleParts(d.vehicle);
-      holder.innerHTML=`<div class="rads-actions"><button onclick="radsBillButton('plate')">Number Plate</button><button onclick="radsOpenPlates()">Plate History</button><button onclick="radsBillButton('paid')">සම්පූර්ණ ගෙවීම</button><button onclick="radsBillButton('unpaid')">ගෙවීමක් නැහැ</button></div>
-      <div class="grid sm:grid-cols-3 gap-2"><label>ශාඛාව<select id="rads-branch">${branches.map(b=>`<option${(d.branch||branches[0])===b?' selected':''}>${b}</option>`).join('')}</select></label>
-      <label>Title<select id="rads-title">${['','Mr.','Mrs.','Ms.'].map(t=>`<option${(d.title||'')===t?' selected':''}>${t}</option>`).join('')}</select></label>
-      </div>
+      d.branch='Medirigiriya'; d.title='';
+      holder.innerHTML=`<div class="rads-top4"><button class="${d.paymentChoice==='plate'?'sel':''}" onclick="radsBillButton('plate')">Number Plate</button><button onclick="radsOpenPlates()">Plate History</button><button class="${d.paymentChoice==='paid'?'sel':''}" onclick="radsBillButton('paid')">Full Payment</button><button class="${d.paymentChoice==='unpaid'?'sel':''}" onclick="radsBillButton('unpaid')">No Payment</button></div>
       ${plate?`<div class="grid grid-cols-2 sm:grid-cols-4 gap-2"><label>පළාත් කේතය<input id="rads-plate-province" maxlength="2" autocapitalize="characters" placeholder="NC" value="${txt(vehicle.province)}"></label>
       <label>අකුරු 2–3<input id="rads-plate-prefix" maxlength="3" autocapitalize="characters" placeholder="AWB" value="${txt(vehicle.prefix)}"></label>
       <label>අංක 4<input id="rads-plate-number" maxlength="4" inputmode="numeric" placeholder="2020" value="${txt(vehicle.number)}"></label>
       <label>Plate මිල (Rs.)<input id="rads-plate-price" type="number" min="0.01" step="0.01" value="${plate.price||''}"></label>
       <label>භාරදීමට පැය<input id="rads-plate-hours" type="number" min="0.01" max="8760" step="0.01" value="${txt(d.plateHours)}" placeholder="උදා: 2"></label></div>`:''}<label><input type="checkbox" id="rads-job"${d.createJob?' checked':''}> Bill එකට Job එකක් සාදන්න</label>
       <div class="rads-reason-only-box">
-        <label class="text-xs font-black"><input type="checkbox" id="rads-reason-only"${d.reasonOnly?' checked':''}> 🧾 Item නැතුව Bill කඩන්න — හේතුවක් විතරක් තියෙන Payment එකක්</label>
+        <label class="text-xs font-black"><input type="checkbox" id="rads-reason-only"${d.reasonOnly?' checked':''}> Without item</label>
         <div id="rads-reason-box" style="display:${d.reasonOnly?'block':'none'};margin-top:8px" class="grid sm:grid-cols-2 gap-2">
           <label class="text-xs font-bold">හේතුව (Reason) *<input id="rads-reason-text" type="text" placeholder="උදා: පරණ Bill එකක ඉතිරිය / Advance / Donation / වෙනත් ගෙවීම" value="${txt(d.reasonText||'')}" class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-white"></label>
           <label class="text-xs font-bold">Amount (Rs.) *<input id="rads-reason-amount" type="number" min="0.01" step="0.01" placeholder="උදා: 5000" value="${d.reasonAmount||''}" class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-white"></label>
         </div>
-        <p class="text-[11px] text-blue-800 font-bold" style="margin:6px 0 0">✔️ මේක tick කළාම Item එකක් අත්‍යවශ්‍ය නැහැ. හේතුව + Amount දැම්මාම Bill එක කැඩෙනවා. Bill එකේ Item එක විදියට හේතුවම පෙන්නනවා.</p>
+
       </div>`;
-      for(const [id,key] of [['rads-branch','branch'],['rads-title','title']])document.getElementById(id).oninput=e=>{d[key]=e.target.value;recalcBillLive();};
+      /* Branch/Title removed - Head Office Medirigiriya only */ d.branch='Medirigiriya'; d.title='';
       if(plate){
         document.getElementById('rads-plate-hours').oninput=e=>{d.plateHours=e.target.value;};
         const province=document.getElementById('rads-plate-province');
@@ -5003,6 +5289,30 @@ window.render = render;
     if(!document.hidden)refreshDashboardDate();
   });
 
+
+// RADS FAST BILL: Enter / Down Arrow = Next field (no mouse)
+(function(){
+  function nextField(el){
+    if(!el) return;
+    const root = document.querySelector('div.max-w-7xl') || document.body;
+    const fields = Array.from(root.querySelectorAll('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])')).filter(e=>e.offsetParent!==null);
+    const i = fields.indexOf(el);
+    if(i>=0 && i+1<fields.length){ fields[i+1].focus(); if(fields[i+1].select) { try{fields[i+1].select();}catch(e){} } }
+  }
+  document.addEventListener('keydown', function(e){
+    if(ui && ui.page!=='newbill') return;
+    const el = e.target;
+    if(!el || (el.tagName!=='INPUT' && el.tagName!=='SELECT' && el.tagName!=='TEXTAREA')) return;
+    if(e.key==='Enter' || e.key==='ArrowDown'){
+      // If handleBillEnter already moves, let it run - but ensure Down also works
+      if(e.key==='ArrowDown'){ e.preventDefault(); nextField(el); }
+      else if(e.key==='Enter' && !el.getAttribute('onkeydown')){ e.preventDefault(); nextField(el); }
+      // For Enter with existing handler, also allow Down fallback via small timeout check
+      if(e.key==='Enter'){ setTimeout(()=>{ if(document.activeElement===el) nextField(el); }, 50); }
+    }
+    if(e.key==='ArrowUp'){ e.preventDefault(); const root=document.querySelector('div.max-w-7xl')||document.body; const fields=Array.from(root.querySelectorAll('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])')).filter(x=>x.offsetParent!==null); const i=fields.indexOf(el); if(i>0) fields[i-1].focus(); }
+  }, true);
+})();
   render();
 </script>
 
