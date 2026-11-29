@@ -955,33 +955,92 @@
   };
 
 
-  // ---- SEND CHIT : Designer <-> Cashier ----
+  // ---- SEND CHIT : Designer <-> Cashier - Bill Box එකම විදියට ----
+
+  window.radsCompressPhoto = (file, cb) => {
+    const reader=new FileReader();
+    reader.onload=(e)=>{ const img=new Image(); img.onload=()=>{ const canvas=document.createElement('canvas'); const max=800; let w=img.width, h=img.height; if(w>max||h>max){ const r=Math.min(max/w, max/h); w=Math.round(w*r); h=Math.round(h*r); } canvas.width=w; canvas.height=h; canvas.getContext('2d').drawImage(img,0,0,w,h); const data=canvas.toDataURL('image/jpeg',0.6); cb(data); }; img.src=e.target.result; };
+    reader.readAsDataURL(file);
+  };
+  window.radsChitSetStatus = async (chitId, status) => {
+    try{ await commitUpdate('Chit '+status,(state)=>{ const c=(state.chits||[]).find(x=>x.id===chitId); if(c) c.status=status; }); window.radsPlayAlert && window.radsPlayAlert('done'); radsOpenChits(); }catch(e){ alert(e.message); }
+  };
+  window.radsChitCancel = async (chitId) => { const r=prompt('Cancel හේතුව:')||'Customer Cancel'; try{ await commitUpdate('Chit Cancel',(state)=>{ const c=(state.chits||[]).find(x=>x.id===chitId); if(c){ c.status='Cancelled'; c.cancelReason=r; } }); radsOpenChits(); }catch(e){ alert(e.message); } };
+  window.radsChitReadyMsg = (chitId) => {
+    const c=(cloudData.chits||[]).find(x=>x.id===chitId); if(!c) return;
+    const msg=`✅ *ROSHAN ADVERTISING*\n${c.customer||''}, ඔයාගේ Order එක (${c.no}) Ready! ඇවිත් ගන්න. - Medirigiriya`;
+    window.radsPlayAlert && window.radsPlayAlert('done'); openWhatsApp('', msg);
+    window.radsChitSetStatus(chitId,'Ready');
+  };
+
+  window.radsChitCalcItem = (idx) => {
+    const it=(ui.chitDraft.items||[])[idx]; if(!it) return;
+    const w=Number(it.w||0), h=Number(it.h||0);
+    const rateObj=(cloudData.rates||[]).find(r=>String(r.name||'').toLowerCase()===String(it.baseName||'').toLowerCase());
+    if(w>0 && h>0){
+      // Auto Rate: Rate Card එකෙන් - 10ට අඩු / වැඩි
+      if(!it.manualRate && rateObj && rateObj.isSqft){ const sqft=w*h; it.rate = sqft<10 ? rateObj.u10m : rateObj.u10p; }
+      // Manual Rate දුන්නොත් ඒකෙන් Calculate: W x H x Rate
+      if(Number(it.rate||0)>0 && !it.manualPrice){ it.price = Math.round(w*h*Number(it.rate)); }
+      it.name = `${it.baseName||'Item'} ${w}x${h}`;
+    } else {
+      // W/H නැත්නම් Direct Price - Rate එකෙන් නෙවෙයි, Unit Price එක කෙලින්ම
+      if(rateObj && !it.manualRate && !it.manualPrice && !it.price){ it.rate=rateObj.u10m||0; it.price=rateObj.u10m||0; it.name=it.baseName; }
+    }
+    window.radsChitRenderItems();
+  };
+  window.radsChitRenderItems = () => {
+    const list=document.getElementById('chit_items_list'); if(!list) return;
+    const items=ui.chitDraft.items||[];
+    list.innerHTML=items.map((it,i)=>`<div class="border rounded-xl p-2 bg-white space-y-1"><div class="flex justify-between text-xs"><b>${txt(it.name||it.baseName||'Item')}</b><button onclick="ui.chitDraft.items.splice(${i},1); radsChitRenderItems(); radsChitTotals();" class="text-red-600 font-black">✕</button></div><div class="text-[11px] text-gray-600">W:${it.w||'-'} x H:${it.h||'-'} | Rate:${it.rate||0} | Qty:${it.qty||1} | Unit Price: Rs.${Number(it.price||0).toLocaleString()} | Line: Rs.${(Number(it.qty||1)*Number(it.price||0)).toLocaleString()}</div></div>`).join('')||'<p class="text-gray-400 text-xs">තවම Item නෑ.</p>';
+    window.radsChitTotals();
+  };
+  window.radsChitTotals = () => {
+    const d=ui.chitDraft; const itemsTotal=(d.items||[]).reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0);
+    const total=itemsTotal+Number(d.serviceCharge||0); const bal=Math.max(0,total-Number(d.advance||0));
+    const el=document.getElementById('chit_total_disp'); if(el) el.innerText='Rs. '+total.toLocaleString();
+    const el2=document.getElementById('chit_bal_disp'); if(el2) el2.innerText='Rs. '+bal.toLocaleString();
+    const el3=document.getElementById('chit_items_total'); if(el3) el3.innerText='Rs. '+itemsTotal.toLocaleString();
+  };
   window.radsOpenChits = () => {
-    if(!ui.chitItems) ui.chitItems=[];
-    const chits = cloudData.chits||[];
+    if(!ui.chitDraft) ui.chitDraft={customer:'', details:'', to:'Cashier', urgent:false, photo:'', items:[{baseName:'', name:'', w:'', h:'', rate:'', qty:1, price:0, manualRate:false, manualPrice:false}], serviceCharge:0, serviceNote:'', advance:0};
+    const chits = [...(cloudData.chits||[])].sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0));
+    const d=ui.chitDraft;
     review.innerHTML=`<h2>🧾 Chit - Designer ↔ Cashier</h2>
-    <p class="text-xs text-gray-600 mb-2">Designer වැඩක් කරාම Cashier එකට Chit එකක් යවන්න. Cashier එකේ කෙනාටත් Designer ගාවට Chit එකක් යවන්න පුළුවන්. Customer චිට් අංකෙන් ඇවිත් කිව්වම, ඒ Chit එකෙන් Bill හදන්න.</p>
+    <p class="text-xs text-gray-600 mb-2">Order Box එක Bill Box එක වගේමයි - Item, W, H, Rate (Auto / Manual), Direct Price ඔක්කොම එකම විදියට Calculate වෙනවා. Cashier Bill එබුවම මේ ඔක්කොම Automatically Bill එකට Fill වෙනවා.</p>
     <div class="bg-gray-50 border rounded-xl p-3 space-y-2 mb-3">
       <div class="grid grid-cols-2 gap-2">
-        <label class="text-xs font-bold">යවන්නේ කාටද?<select id="chit_to" class="w-full border rounded-lg p-2 text-xs font-bold"><option value="Cashier">Cashier එකට</option><option value="Designer">Designer ගාවට</option></select></label>
-        <label class="text-xs font-bold">Customer නම (අවශ්‍ය නම්)<input id="chit_cust" class="w-full border rounded-lg p-2 text-xs" placeholder="Customer නම"/></label>
+        <label class="text-xs font-bold">යවන්නේ කාටද?<select id="chit_to" onchange="ui.chitDraft.to=this.value" class="w-full border rounded-lg p-2 text-xs font-bold"><option value="Cashier" ${d.to==='Cashier'?'selected':''}>Cashier එකට</option><option value="Designer" ${d.to==='Designer'?'selected':''}>Designer ගාවට</option></select></label>
+        <label class="text-xs font-bold">Customer නම<input id="chit_cust" value="${txt(d.customer||'')}" oninput="ui.chitDraft.customer=this.value" class="w-full border rounded-lg p-2 text-xs" placeholder="Customer නම"/></label>
       </div>
-      <label class="text-xs font-bold">විස්තර / Details<textarea id="chit_details" class="w-full border rounded-lg p-2 text-xs" rows="2" placeholder="උදා: Flex Banner - Shop Name..."></textarea></label>
-      <div class="grid grid-cols-4 gap-2">
-        <label class="text-xs font-bold">Item<input id="chit_item" class="w-full border rounded-lg p-2 text-xs" placeholder="Item"/></label>
-        <label class="text-xs font-bold">Size (W x H)<input id="chit_size" class="w-full border rounded-lg p-2 text-xs" placeholder="උදා: 4x3"/></label>
-        <label class="text-xs font-bold">Qty<input id="chit_qty" type="number" value="1" class="w-full border rounded-lg p-2 text-xs"/></label>
-        <label class="text-xs font-bold">Rate Rs.<input id="chit_rate" type="number" class="w-full border rounded-lg p-2 text-xs" placeholder="Rate"/></label>
+      <label class="text-xs font-bold">විස්තර / Details<textarea id="chit_details" oninput="ui.chitDraft.details=this.value" class="w-full border rounded-lg p-2 text-xs" rows="2" placeholder="උදා: Flex Banner - Shop Name...">${txt(d.details||'')}</textarea></label>
+      <div class="flex justify-between items-center"><h3 class="font-black text-sm">Items (Auto Rate හෝ Manual Rate / Direct Price)</h3><button type="button" onclick="ui.chitDraft.items.push({baseName:'',name:'',w:'',h:'',rate:'',qty:1,price:0,manualRate:false,manualPrice:false}); radsOpenChits();" class="bg-black text-white px-3 py-2 rounded-lg text-xs font-bold">+ Add Item</button></div>
+      ${(d.items||[]).map((it,i)=>`
+      <div class="bg-white border rounded-xl p-2 space-y-1">
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-[9px] font-bold text-gray-500">Item Name</label><input value="${txt(it.baseName||'')}" list="chit_rates_list" placeholder="Flex" oninput="ui.chitDraft.items[${i}].baseName=this.value; ui.chitDraft.items[${i}].manualRate=false; ui.chitDraft.items[${i}].manualPrice=false; radsChitCalcItem(${i});" class="w-full border rounded px-2 py-1.5 text-xs font-bold"/></div>
+          <div class="grid grid-cols-2 gap-1"><div><label class="text-[9px] font-bold text-gray-500">W</label><input type="number" value="${it.w||''}" placeholder="W" oninput="ui.chitDraft.items[${i}].w=this.value; radsChitCalcItem(${i});" class="w-full border rounded px-1 py-1.5 text-xs text-center"/></div><div><label class="text-[9px] font-bold text-gray-500">H</label><input type="number" value="${it.h||''}" placeholder="H" oninput="ui.chitDraft.items[${i}].h=this.value; radsChitCalcItem(${i});" class="w-full border rounded px-1 py-1.5 text-xs text-center"/></div></div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="text-[9px] font-bold text-amber-700">Rate (Manual/Auto)</label><input type="number" value="${it.rate||''}" placeholder="Rate" oninput="ui.chitDraft.items[${i}].rate=Number(this.value||0); ui.chitDraft.items[${i}].manualRate=true; ui.chitDraft.items[${i}].manualPrice=false; radsChitCalcItem(${i});" class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-amber-50"/></div>
+          <div><label class="text-[9px] font-bold text-gray-500">Qty</label><input type="number" value="${it.qty||1}" oninput="ui.chitDraft.items[${i}].qty=Number(this.value||1); radsChitRenderItems();" class="w-full border rounded px-2 py-1.5 text-xs font-bold text-center"/></div>
+          <div><label class="text-[9px] font-bold text-gray-500">Unit Price (Direct)</label><input type="number" value="${it.price||''}" placeholder="Direct Price" oninput="ui.chitDraft.items[${i}].price=Number(this.value||0); ui.chitDraft.items[${i}].manualPrice=true; radsChitRenderItems();" class="w-full border rounded px-2 py-1.5 text-xs font-black text-right" title="Rate නැතුව කෙලින්ම Price එක දාන්න"/></div>
+        </div>
+        <div class="text-[11px] text-right font-bold">Line: Rs. ${(Number(it.qty||1)*Number(it.price||0)).toLocaleString()} ${it.w&&it.h?`(${it.w}x${it.h} x Rs.${it.rate||0})`:''}</div>
+      </div>`).join('')}
+      <datalist id="chit_rates_list">${(cloudData.rates||[]).map(r=>`<option value="${txt(r.name)}">`).join('')}${(cloudData.extraItems||[]).map(r=>`<option value="${txt(r.code)} - ${txt(r.name)}">`).join('')}</datalist>
+      <div class="grid grid-cols-2 gap-2"><div><label class="text-xs font-bold">Service Charge</label><input type="number" value="${d.serviceCharge||''}" placeholder="0" oninput="ui.chitDraft.serviceCharge=Number(this.value||0); radsChitTotals();" class="w-full border rounded px-2 py-1.5 text-xs font-bold"/></div><div><label class="text-xs font-bold">Service Note</label><input value="${txt(d.serviceNote||'')}" placeholder="Fixing..." oninput="ui.chitDraft.serviceNote=this.value" class="w-full border rounded px-2 py-1.5 text-xs"/></div></div>
+      <div class="grid grid-cols-3 gap-2"><div class="bg-gray-100 p-2 rounded-lg"><span class="text-[10px] font-bold">TOTAL</span><div id="chit_total_disp" class="font-black">Rs. ${((d.items||[]).reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0)+Number(d.serviceCharge||0)).toLocaleString()}</div></div><div class="bg-blue-50 p-2 rounded-lg"><label class="text-[10px] font-bold">PAID / ADVANCE</label><input type="number" value="${d.advance||''}" placeholder="0" oninput="ui.chitDraft.advance=Number(this.value||0); radsChitTotals();" class="w-full border rounded px-2 py-0.5 text-sm font-black"/></div><div class="bg-red-50 p-2 rounded-lg"><span class="text-[10px] font-bold">BALANCE</span><div id="chit_bal_disp" class="font-black text-red-700">Rs. ${Math.max(0,((d.items||[]).reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0)+Number(d.serviceCharge||0))-Number(d.advance||0)).toLocaleString()}</div></div></div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex gap-2 items-center text-xs font-bold bg-red-50 border border-red-200 rounded-lg p-2"><input type="checkbox" ${d.urgent?'checked':''} onchange="ui.chitDraft.urgent=this.checked;"/> 🔴 Urgent - හදිසි, අදම ඕන</label>
+        <label class="text-xs font-bold bg-blue-50 border rounded-lg p-2">📷 Sample Photo (1යි, Auto Compress)<input type="file" accept="image/*" onchange="if(this.files[0]) radsCompressPhoto(this.files[0], (data)=>{ui.chitDraft.photo=data; alert('✅ Photo එක පොඩි කරලා දැම්මා - '+Math.round(data.length/1024)+'KB විතරයි. Bill වුණ ගමන් Delete වෙනවා.');});" class="w-full text-[10px] mt-1"/></label>
       </div>
-      <div class="flex gap-2">
-        <button type="button" onclick="radsChitAddItem()" class="bg-black text-white px-3 py-2 rounded-lg text-xs font-bold">+ Item Add</button>
-        <span class="text-[11px] text-gray-500 self-center">Size දුන්නම Rate එක වැටිලා ගාන හැදෙනවා. Item නැතුවත් Add කරන්න පුළුවන්.</span>
-      </div>
-      <div id="chit_items_list" class="text-xs space-y-1">${(ui.chitItems||[]).map((it,i)=>`<div class="flex justify-between bg-white border rounded px-2 py-1"><span>${txt(it.name||'Item')} ${it.size?`(${txt(it.size)})`:''} x ${it.qty} @ Rs.${it.price}</span><b>Rs.${(it.qty*it.price).toLocaleString()}</b></div>`).join('')||'<p class="text-gray-400">තවම Item නෑ - Item නැතුවත් Chit එක යවන්න පුළුවන්.</p>'}</div>
-      <div class="flex justify-between font-black text-sm"><span>Total</span><span>Rs. ${(ui.chitItems||[]).reduce((s,it)=>s+it.qty*it.price,0).toLocaleString()}</span></div>
+      ${d.photo?`<div class="text-center"><img src="${d.photo}" class="w-24 h-24 object-cover rounded-xl mx-auto border"/><p class="text-[10px] text-gray-500">Photo එක - Bill වුණ ගමන් Delete වෙනවා</p></div>`:''}
+      <div class="text-xs bg-gray-100 rounded-lg p-2">👨‍🎨 Designer වැඩ: Cashier එකට <b>${(cloudData.chits||[]).filter(c=>c.to==='Cashier').length}</b> | Designer ගාවට <b>${(cloudData.chits||[]).filter(c=>c.to==='Designer').length}</b> | Urgent: <b class="text-red-600">${(cloudData.chits||[]).filter(c=>c.urgent).length}</b></div>
+      <label class="flex gap-2 items-center text-xs font-bold"><input type="checkbox" onchange="ui.chitDraft.withoutItem=this.checked; if(this.checked){ui.chitDraft.items=[]; radsOpenChits();}"/> Without item - Item නැතුව Order එක විතරක් යවන්න</label>
       <button type="button" onclick="radsSendChit()" class="w-full bg-[#E31E24] text-white py-2.5 rounded-xl text-sm font-black">🧾 Chit යවන්න</button>
     </div>
-    <h3 class="font-black text-sm mb-1">📋 තියෙන Chit (${chits.length}) - Chit අංකෙන් හොයන්න</h3>
+    <h3 class="font-black text-sm mb-1">📋 තියෙන Chit (${chits.length})</h3>
     <input id="chit_search" oninput="radsFilterChits()" placeholder="Chit අංකය / Customer නම ගහන්න... CH-001" class="w-full border rounded-lg p-2 text-xs mb-2"/>
     <div id="chit_list" class="space-y-2 max-h-[40vh] overflow-auto">${chits.length?chits.map(chitCardHTML).join(''):'<p class="text-xs text-gray-500">තවම Chit නෑ.</p>'}</div>
     <div class="rads-actions"><button type="button" data-close>වසන්න</button></div>`;
@@ -989,11 +1048,13 @@
     if(!review.open) review.showModal();
   };
   window.chitCardHTML = (c) => {
-    const total=(c.items||[]).reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0);
-    return `<div class="border rounded-xl p-2 bg-white"><div class="flex justify-between"><b class="text-sm">${txt(c.no)}</b><span class="text-[10px] bg-amber-100 px-2 py-0.5 rounded-full font-bold">${txt(c.to||'Cashier')} එකට • ${txt(c.from||'')}</span></div>
-    <div class="text-xs mt-1"><b>Customer:</b> ${txt(c.customer||'-')} | <b>Details:</b> ${txt(c.details||'-')}</div>
-    <div class="text-xs">${(c.items||[]).map(it=>`${txt(it.name)} ${it.size?`(${txt(it.size)})`:''} x ${it.qty} = Rs.${(it.qty*it.price).toLocaleString()}`).join('<br/>')||'Item නැති Chit එක'}</div>
-    <div class="flex justify-between items-center mt-1"><b class="text-sm">Rs. ${total.toLocaleString()}</b><button onclick="radsBillFromChit('${c.id}')" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-black">🧾 Bill</button></div></div>`;
+    const itemsTotal=(c.items||[]).reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0);
+    const total=itemsTotal+Number(c.serviceCharge||0);
+    const isUrgent=c.urgent; const st=c.status||'Pending';
+    return `<div class="border rounded-xl p-2 ${isUrgent?'bg-red-50 border-2 border-red-400':'bg-white'}"><div class="flex justify-between"><b class="text-sm">${txt(c.no)} ${isUrgent?'🔴 URGENT':''}</b><span class="text-[10px] font-black px-2 py-0.5 rounded-full ${st==='Ready'?'bg-emerald-100 text-emerald-800':st==='Cancelled'?'bg-gray-200':st==='Printing'?'bg-blue-100':st==='Designing'?'bg-amber-100':'bg-gray-100'}">${st}</span></div>${c.photo?`<img src="${c.photo}" class="w-20 h-20 object-cover rounded-lg mt-1 border"/>`:''}<span class="text-[10px] bg-amber-100 px-2 py-0.5 rounded-full font-bold">${txt(c.to||'Cashier')} එකට</span></div><div class="text-xs font-black text-blue-700 mt-1">📝 Order දැම්මේ: ${txt(c.from||c.orderedBy||'')}</div>
+    <div class="text-xs mt-1"><b>Customer:</b> ${txt(c.customer||'-')} | <b>Details:</b> ${txt(c.details||'-')} ${c.serviceNote?`| Note: ${txt(c.serviceNote)}`:''}</div>
+    <div class="text-xs">${(c.items||[]).map(it=>`${txt(it.name||it.baseName)} ${it.w&&it.h?`(${it.w}x${it.h} @ Rs.${it.rate||0})`:''} x ${it.qty||1} = Rs.${(Number(it.qty||1)*Number(it.price||0)).toLocaleString()}`).join('<br/>')||'Without Item - Order එක විතරයි'}</div>
+    <div class="flex justify-between items-center mt-1"><b class="text-sm">Total Rs. ${total.toLocaleString()} | Paid Rs. ${Number(c.advance||0).toLocaleString()} | Balance Rs. ${(total-Number(c.advance||0)).toLocaleString()}</b><div class="flex flex-wrap gap-1 mt-1"><button onclick="radsChitSetStatus('${c.id}','Designing')" class="bg-amber-400 text-black px-2 py-1 rounded text-[10px] font-bold">🎨 Designing</button><button onclick="radsChitSetStatus('${c.id}','Printing')" class="bg-blue-500 text-white px-2 py-1 rounded text-[10px] font-bold">🖨️ Printing</button><button onclick="radsChitReadyMsg('${c.id}')" class="bg-emerald-500 text-white px-2 py-1 rounded text-[10px] font-bold">✅ Ready + WhatsApp</button><button onclick="radsChitSetStatus('${c.id}','Hold')" class="bg-gray-500 text-white px-2 py-1 rounded text-[10px] font-bold">⏸️ Hold</button><button onclick="radsChitCancel('${c.id}')" class="bg-red-500 text-white px-2 py-1 rounded text-[10px] font-bold">❌ Cancel</button></div><button onclick="radsBillFromChit('${c.id}')" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-black">🧾 Bill</button></div></div>`;
   };
   window.radsFilterChits = () => {
     const q=(document.getElementById('chit_search')?.value||'').trim().toLowerCase();
@@ -1001,140 +1062,97 @@
     const chits=(cloudData.chits||[]).filter(c=>!q||String(c.no||'').toLowerCase().includes(q)||String(c.customer||'').toLowerCase().includes(q));
     list.innerHTML=chits.length?chits.map(chitCardHTML).join(''):'<p class="text-xs text-gray-500">හමු වුණේ නැහැ.</p>';
   };
-  window.radsChitAddItem = () => {
-    const name=document.getElementById('chit_item')?.value.trim()||'Item';
-    const size=document.getElementById('chit_size')?.value.trim()||'';
-    const qty=Number(document.getElementById('chit_qty')?.value||1)||1;
-    const price=Number(document.getElementById('chit_rate')?.value||0)||0;
-    (ui.chitItems ||= []).push({name, baseName:name, size, qty, price, w:size, h:'', rate:price});
-    radsOpenChits();
-    setTimeout(()=>{ const el=document.getElementById('chit_details'); if(el) el.focus(); },50);
-  };
   window.radsSendChit = async () => {
-    const to=document.getElementById('chit_to')?.value||'Cashier';
-    const customer=document.getElementById('chit_cust')?.value.trim()||'';
-    const details=document.getElementById('chit_details')?.value.trim()||'';
-    const items=[...(ui.chitItems||[])];
-    // If item fields filled but Add not pressed, include them too
-    const nm=document.getElementById('chit_item')?.value.trim();
-    if(nm){ items.push({name:nm, baseName:nm, size:document.getElementById('chit_size')?.value.trim()||'', qty:Number(document.getElementById('chit_qty')?.value||1)||1, price:Number(document.getElementById('chit_rate')?.value||0)||0}); }
+    const d=ui.chitDraft; if(!d) return;
+    const items=JSON.parse(JSON.stringify(d.items||[]));
     const no='CH-'+String((cloudData.chits||[]).length+1).padStart(3,'0');
     try{
       await commitUpdate('Chit Sent '+no,(state,actor)=>{
-        (state.chits ||= []).unshift({id:'chit-'+Date.now(), no, to, from:actor?.name||ui.user?.name||'', customer, details, items, date:todayISO(), status:'Pending'});
+        (state.chits ||= []).unshift({id:'chit-'+Date.now(), no, to:d.to||'Cashier', from:actor?.name||ui.user?.name||'', orderedBy:actor?.name||ui.user?.name||'', orderedById:actor?.id||ui.user?.id||'', customer:d.customer||'', details:d.details||'', items, serviceCharge:Number(d.serviceCharge||0), serviceNote:d.serviceNote||'', advance:Number(d.advance||0), withoutItem:!!d.withoutItem, urgent:!!d.urgent, photo:d.photo||'', status:'Pending', date:todayISO(), status:'Pending'});
       });
-      ui.chitItems=[];
-      if(window.radsNotify) window.radsPlayAlert('chit'); window.radsNotify('🧾 අලුත් Chit එකක්!', `${no} - ${customer||details} (${to} එකට)`);
+      ui.chitDraft={customer:'', details:'', to:'Cashier', urgent:false, photo:'', items:[{baseName:'',name:'',w:'',h:'',rate:'',qty:1,price:0,manualRate:false,manualPrice:false}], serviceCharge:0, serviceNote:'', advance:0};
+      window.radsPlayAlert && window.radsPlayAlert('chit'); if(window.radsNotify) window.radsNotify('🧾 අලුත් Chit එකක්!', `${no} - ${d.customer||d.details} (${d.to} එකට)`);
       alert(`✅ Chit ${no} යැව්වා! Customer ට ${no} කියලා දෙන්න.`);
       radsOpenChits();
     }catch(e){ alert(e.message); }
   };
   window.radsBillFromChit = (chitId) => {
     const c=(cloudData.chits||[]).find(x=>x.id===chitId); if(!c) return alert('Chit එක හමු වුණේ නැහැ.');
-    const items=(c.items||[]).length?JSON.parse(JSON.stringify(c.items)).map(it=>({baseName:it.name, name:it.name, qty:it.qty||1, price:it.price||0, w:it.size||'', h:'', rate:it.price||''})): [{baseName:'', w:'', h:'', rate:'', manualRate:false, name:'', qty:1, price:0}];
-    ui.draftBill={customer:c.customer||'', custPhone:'', date:getColomboDate(), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:'Cash', items, pending:false, serviceCharge:0, serviceNote:c.details||'', advance:0, fromChitId:c.id, fromChitNo:c.no};
+    // Order එකේ තිබ්බ ඔක්කොම Bill එකට Automatically Fill - Item, W, H, Rate, Qty, Unit Price, Service Charge, Service Note, Advance ඔක්කොම
+    const items=(c.items||[]).length?JSON.parse(JSON.stringify(c.items)).map(it=>({baseName:it.baseName||it.name, name:it.name||it.baseName, qty:it.qty||1, price:it.price||0, w:it.w||'', h:it.h||'', rate:it.rate||'', manualRate:!!it.manualRate, manualPrice:!!it.manualPrice})): [{baseName:'', w:'', h:'', rate:'', manualRate:false, name:'', qty:1, price:0}];
+    ui.draftBill={customer:c.customer||'', custPhone:'', date:getColomboDate(), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:'Cash', items, pending:false, serviceCharge:Number(c.serviceCharge||0), serviceNote:c.serviceNote||c.details||'', advance:Number(c.advance||0), fromChitId:c.id, fromChitNo:c.no, orderedBy:c.orderedBy||c.from||''};
     if(review.open) review.close();
     setPage('newbill');
-    setTimeout(()=>{ alert(`🧾 ${c.no} Chit එක Bill එකට ගත්තා. Bill ඔබපු ගමන් මේ Chit එක නැති වෙනවා.`); },100);
+    setTimeout(()=>{ alert(`🧾 ${c.no} Chit එක Bill එකට ගත්තා - Order දැම්මේ: ${c.orderedBy||c.from||''}\n - Item, Rate, Price, Service Charge, Advance ඔක්කොම Fill වුණා. Bill ඔබපු ගමන් මේ Chit එක නැති වෙනවා.`); },100);
   };
 
 
-  // ---- Alert Sounds - වෙන වෙන Sound ----
-  window.radsPlayAlert = (type) => {
-    try{
-      const ctx = new (window.AudioContext||window.webkitAudioContext)();
-      const play = (freq, dur, delay=0, kind='sine') => { const o=ctx.createOscillator(), g=ctx.createGain(); o.type=kind; o.frequency.value=freq; g.gain.value=0.25; o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime+delay); o.stop(ctx.currentTime+delay+dur); };
-      if(type==='bill'){ play(880,0.15); play(1320,0.2,0.15); } // Bill - cash
-      else if(type==='chit'){ play(660,0.12); play(660,0.12,0.15); play(880,0.2,0.3); } // Chit
-      else if(type==='approval'){ play(523,0.15); play(659,0.15,0.15); play(784,0.3,0.3); } // Approval
-      else if(type==='stock'){ play(440,0.2,'square'); play(440,0.2,0.25,'square'); } // Stock low
-      else if(type==='debt'){ play(300,0.3,'sawtooth'); } // Debt
-      else if(type==='done'){ play(784,0.15); play(1046,0.3,0.15); } // Work done
-      else { play(880,0.2); }
-    }catch(e){}
+  // ---- EXTRA ITEMS CATALOG - Code එකත් එක්ක ----
+  window.radsExtraItemsSeed = () => {
+    const base=[
+      {code:'MUG-01', name:'Mug', cat:'Gift', size:'Standard', unit:'Piece', rate:1200},
+      {code:'SAM-01', name:'සමරු (Samaru)', cat:'Gift', size:'Standard', unit:'Piece', rate:1500},
+      {code:'LB-01', name:'Light Board', cat:'Board', size:'Custom Ft', unit:'Sqft', rate:1800},
+      {code:'ROCK-01', name:'Rocks (Stone Print)', cat:'Gift', size:'Standard', unit:'Piece', rate:2500},
+      {code:'NPC-01', name:'Number Plate Casing', cat:'Vehicle', size:'Standard', unit:'Piece', rate:800},
+      {code:'PM-FLEX', name:'Print Material - Flex', cat:'Print Material', size:'Per Ft', unit:'Sqft', rate:120},
+      {code:'PM-VINYL', name:'Print Material - Vinyl', cat:'Print Material', size:'Per Ft', unit:'Sqft', rate:180},
+      {code:'PM-BACKLIT', name:'Print Material - Backlit', cat:'Print Material', size:'Per Ft', unit:'Sqft', rate:250},
+      {code:'VT-01', name:'Vehicle Tinted', cat:'Vehicle', size:'Custom Ft', unit:'Sqft', rate:350},
+      {code:'PF-01', name:'Photo Frame', cat:'Gift', size:'8x10 / 12x18', unit:'Piece', rate:1800},
+      {code:'RUB-01', name:'Roll Up Banner', cat:'Banner', size:'2.5x6 Ft', unit:'Piece', rate:4500},
+      {code:'SB-01', name:'Stand Board', cat:'Board', size:'Custom Ft', unit:'Sqft', rate:900},
+      {code:'LBD-01', name:'L Board', cat:'Board', size:'Standard', unit:'Piece', rate:3500},
+      {code:'HB-01', name:'Hospital Badge', cat:'Badge', size:'Standard', unit:'Piece', rate:350},
+      {code:'BUS-01', name:'Bus Name', cat:'Vehicle', size:'Custom Ft', unit:'Sqft', rate:1200},
+      {code:'CT-01', name:'Car Tinted', cat:'Vehicle', size:'Custom', unit:'Piece', rate:8000},
+      {code:'LAS-01', name:'Laser Cut', cat:'Cutting', size:'Custom', unit:'Sqft', rate:600},
+      {code:'CNC-01', name:'CNC Cut', cat:'Cutting', size:'Custom', unit:'Sqft', rate:800},
+      {code:'BSB-01', name:'Budu Saranai Banner', cat:'Banner', size:'Custom Ft', unit:'Sqft', rate:150},
+      {code:'CV-01', name:'CV', cat:'Print', size:'A4', unit:'Piece', rate:500},
+      {code:'FBP-01', name:'FB Post', cat:'Design', size:'Digital', unit:'Piece', rate:1000},
+      {code:'ROT-01', name:'Rotation Board', cat:'Board', size:'Custom Ft', unit:'Sqft', rate:2200},
+    ];
+    if(!(cloudData.extraItems||[]).length){ cloudData.extraItems=base; }
+    return cloudData.extraItems;
   };
-  window.radsSpeakBill = (total, balance) => {
-    try{ const u=new SpeechSynthesisUtterance(`Bill එක රුපියල් ${total}යි. ${balance>0?`ඉතුරු රුපියල් ${balance}යි.`:'Full Paid.'}`); u.lang='en-LK'; speechSynthesis.speak(u); }catch(e){}
+  window.radsOpenExtraItems = () => {
+    const items=window.radsExtraItemsSeed();
+    review.innerHTML=`<h2>📦 අමතර Items - Code එකත් එක්ක</h2>
+    <p class="text-xs text-gray-600 mb-2">බඩුවේ Code එක අලවලා තියාගන්න. Bill / Chit / Job වලට Add කරපු ගමන් මිල Cashier එකට Auto යනවා. Print Materials වගේ අඩියෙන් ගන්න ඒවායේ Rate එක වෙනස් කරන්න පුළුවන්.</p>
+    <div class="bg-gray-50 border rounded-xl p-3 space-y-2 mb-3">
+      <div class="grid grid-cols-3 gap-2">
+        <label class="text-xs font-bold">Code<input id="ex_code" placeholder="MUG-01" class="w-full border rounded-lg p-2 text-xs font-black"/></label>
+        <label class="text-xs font-bold">Item නම<input id="ex_name" placeholder="Mug" class="w-full border rounded-lg p-2 text-xs"/></label>
+        <label class="text-xs font-bold">වර්ගය<select id="ex_cat" class="w-full border rounded-lg p-2 text-xs"><option>Gift</option><option>Board</option><option>Banner</option><option>Vehicle</option><option>Print Material</option><option>Cutting</option><option>Design</option><option>Print</option><option>Badge</option><option>Other</option></select></label>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <label class="text-xs font-bold">Size<input id="ex_size" placeholder="Standard / 4x3" class="w-full border rounded-lg p-2 text-xs"/></label>
+        <label class="text-xs font-bold">Unit<select id="ex_unit" class="w-full border rounded-lg p-2 text-xs"><option>Piece</option><option>Sqft</option><option>Ft</option></select></label>
+        <label class="text-xs font-bold">Rate Rs.<input id="ex_rate" type="number" placeholder="1200" class="w-full border rounded-lg p-2 text-xs font-black"/></label>
+      </div>
+      <button onclick="radsSaveExtraItem()" class="w-full bg-[#E31E24] text-white py-2 rounded-xl text-sm font-black">➕ අලුත් Item Add / Code Update</button>
+      <p class="text-[10px] text-gray-500">අලුත් Item එකක් නම් Code එක අලුතෙන් දෙන්න. පරණ එකක් වෙනස් කරන්න නම් ඒ Code එකම ගහලා අලුත් Rate / Size දාලා Save කරන්න.</p>
+    </div>
+    <div class="space-y-1 max-h-[45vh] overflow-auto">${items.map((it,i)=>`<div class="flex justify-between items-center border rounded-lg p-2 bg-white text-xs"><span><b class="bg-black text-white px-1.5 py-0.5 rounded">${txt(it.code)}</b> <b>${txt(it.name)}</b> <span class="text-gray-500">(${txt(it.cat)} • ${txt(it.size)} • ${txt(it.unit)})</span></span><span class="flex gap-2 items-center"><b>Rs.${Number(it.rate||0).toLocaleString()}</b><button onclick="radsEditExtraItem(${i})" class="bg-blue-600 text-white px-2 py-1 rounded text-[10px]">✏️ Edit</button><button onclick="radsDelExtraItem(${i})" class="bg-red-600 text-white px-2 py-1 rounded text-[10px]">🗑️</button></span></div>`).join('')}</div>
+    <div class="rads-actions"><button type="button" data-close>වසන්න</button></div>`;
+    review.querySelector('[data-close]').onclick=()=>review.close();
+    if(!review.open) review.showModal();
   };
-  // ---- WhatsApp helpers - Advertising ----
-  window.radsWhatsAppBill = (billId) => {
-    const b=(cloudData.bills||[]).find(x=>x.id===billId); if(!b) return;
-    const msg=`🧾 *ROSHAN ADVERTISING - BILL ${b.id}*\nCustomer: ${b.customer}\nItems: ${(b.items||[]).map(i=>i.name).join(', ')}\nTotal: Rs.${b.total} | Paid: Rs.${(b.advance||0)+(b.bankPaid||0)} | Balance: Rs.${b.balance}\nThank you! - Medirigiriya`;
-    window.radsPlayAlert('bill');
-    openWhatsApp(b.custPhone||'', msg);
+  window.radsSaveExtraItem = async () => {
+    const code=(document.getElementById('ex_code')?.value||'').trim().toUpperCase(); const name=(document.getElementById('ex_name')?.value||'').trim(); const cat=document.getElementById('ex_cat')?.value||'Other'; const size=(document.getElementById('ex_size')?.value||'').trim()||'Standard'; const unit=document.getElementById('ex_unit')?.value||'Piece'; const rate=Number(document.getElementById('ex_rate')?.value||0);
+    if(!code||!name||!rate) return alert('Code, නම, Rate අනිවාර්යයි.');
+    try{ await commitUpdate('Extra Item '+code,(state)=>{ (state.extraItems ||= []); const ex=state.extraItems.find(x=>x.code===code); if(ex){ Object.assign(ex,{name,cat,size,unit,rate}); } else { state.extraItems.push({code,name,cat,size,unit,rate}); } }); alert(`✅ ${code} - ${name} Save වුණා.`); radsOpenExtraItems(); }catch(e){ alert(e.message); }
   };
-  window.radsDebtReminder = (custName) => {
-    const dues=(cloudData.bills||[]).filter(b=>b.customer===custName && b.balance>0);
-    const sum=dues.reduce((s,b)=>s+Number(b.balance||0),0); if(!sum) return alert('ණය නෑ.');
-    const phone=(cloudData.clientsDir||[]).find(c=>c.name===custName)?.phone||'';
-    const msg=`🙏 *ROSHAN ADVERTISING*\n${custName}, ඔයාගේ Bill ${dues.length}කින් Rs.${sum.toLocaleString()}ක් ඉතුරුයි. කරුණාකර ගෙවන්න. - Medirigiriya`;
-    window.radsPlayAlert('debt');
-    openWhatsApp(phone, msg);
-  };
-  window.radsWorkDoneMsg = (jobId) => {
-    const j=(cloudData.jobs||[]).find(x=>x.id===jobId); if(!j) return;
-    const msg=`✅ *ROSHAN ADVERTISING*\n${j.customer||''}, ඔයාගේ වැඩේ (${j.name||''}) ඉවරයි. ඇවිත් ගන්න. - Medirigiriya`;
-    window.radsPlayAlert('done');
-    openWhatsApp(j.phone||'', msg);
-  };
-  window.radsRateCalc = () => {
-    const w=Number(prompt('Width (feet) ?')||0), h=Number(prompt('Height (feet) ?')||0), rate=Number(prompt('Rate per sqft Rs. ?')||0);
-    if(!w||!h||!rate) return; const sqft=w*h, total=sqft*rate;
-    alert(`📐 Rate Calculator\n${w} x ${h} = ${sqft} sqft\nRate Rs.${rate}/sqft\nTotal: Rs.${total.toLocaleString()}\n\nCustomer ට කියන්න: Rs.${total.toLocaleString()}`);
-  };
-  window.radsCheckStockAlert = () => {
-    const low=(cloudData.stock||[]).filter(s=>!s.archived && (Number(s.bought||0)-Number(s.used||0))<=1);
-    if(low.length){ window.radsPlayAlert('stock'); window.radsNotify && window.radsNotify('📦 Stock Low!', low.map(s=>s.name).join(', ')+' ඉවර වෙන්න ළඟයි.'); }
-    return low;
-  };
-  window.radsAuto6PM = () => {
-    const now=new Date(); if(now.getHours()===18 && now.getMinutes()<5){ const bals=calcCashierBalances(); const msg=`📊 *6PM REPORT ${getColomboDate()}*\nCashier 01 Ground: Rs.${bals.Ground}\nCashier 02 Upper A: Rs.${bals.Upper}\nCashier 03 Upper B: Rs.${bals.Counter3}\nTotal Cash: Rs.${bals.Total}`; const phone=(cloudData.staff||[]).find(s=>s.id==='PC01')?.tel||''; openWhatsApp(phone, msg); }
-  };
-  setInterval(()=>{ try{ window.radsAuto6PM(); }catch(e){} }, 60000);
-  setInterval(()=>{ try{ window.radsCheckStockAlert(); }catch(e){} }, 3600000);
-
-
-  // ---- SUPER UPDATES - All remaining ----
-  window.radsDailyTarget = 50000;
-  window.radsSetTarget = () => { const v=Number(prompt('අද Target එක Rs.? (උදා: 50000)', window.radsDailyTarget)||0); if(v>0){ window.radsDailyTarget=v; alert(`✅ අද Target: Rs.${v.toLocaleString()}`); render(); } };
-  window.radsSearchBill = () => {
-    const q=(prompt('Bill No / Customer නම / Phone ගහන්න:')||'').trim().toLowerCase(); if(!q) return;
-    const found=(cloudData.bills||[]).filter(b=>String(b.id).toLowerCase().includes(q)||String(b.customer||'').toLowerCase().includes(q)||String(b.custPhone||'').includes(q));
-    if(!found.length) return alert('හමු වුණේ නැහැ.');
-    alert(`🔍 හමු වුණා ${found.length}ක්:\n`+found.slice(0,10).map(b=>`${b.id} - ${b.customer} - Rs.${b.total} - Balance Rs.${b.balance} - ${b.date}`).join('\n'));
-  };
-  window.radsTopCustomers = () => {
-    const map={}; (cloudData.bills||[]).forEach(b=>{ map[b.customer]=(map[b.customer]||0)+Number(b.total||0); });
-    const top=Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,5);
-    alert(`⭐ TOP 5 CUSTOMERS:\n`+top.map(([n,amt],i)=>`${i+1}. ${n} - Rs.${amt.toLocaleString()}`).join('\n'));
-  };
-  window.radsDuplicateLastBill = () => {
-    const last=(cloudData.bills||[])[0]; if(!last) return alert('Bill එකක් නෑ.');
-    ui.draftBill={customer:last.customer, custPhone:last.custPhone||'', date:getColomboDate(), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:last.payMethod||'Cash', items:JSON.parse(JSON.stringify(last.items)), pending:false, serviceCharge:last.serviceCharge||0, serviceNote:last.serviceNote||'', advance:0};
-    setPage('newbill'); alert(`📋 ${last.id} Bill එක Copy කරා. අලුත් Bill එකක් විදියට Save කරන්න.`);
-  };
-  window.radsOfferDiscount = () => {
-    const pct=Number(prompt('Discount % කීයද? (උදා: 10)')||0); if(!pct) return;
-    const d=ui.draftBill; const tot=d.items.reduce((s,it)=>s+Number(it.qty||1)*Number(it.price||0),0);
-    const disc=Math.round(tot*pct/100); d.serviceCharge=-(disc); d.serviceNote=`Discount ${pct}% - Rs.${disc}`; alert(`✅ Discount ${pct}% - Rs.${disc} අඩු කරා.`); render();
-  };
-  window.radsQuickExpense = async () => {
-    const reason=prompt('වියදම මොකක්ද?'); if(!reason) return; const amt=Number(prompt('ගාන Rs.?')||0); if(!amt) return;
-    try{ await commitUpdate('Quick Expense '+reason,(state,person)=>{ (state.extraWorks ||= []).unshift({id:'exp-'+Date.now(), reason, person:person.name, amount:amt, date:todayISO(), floor:ui.selectedCashierFloor||'Ground'}); }); alert('✅ Expense දැම්මා.'); render(); }catch(e){ alert(e.message); }
-  };
-  window.radsCustomerHistory = () => {
-    const name=prompt('Customer නම:'); if(!name) return; const bills=(cloudData.bills||[]).filter(b=>String(b.customer||'').toLowerCase()===name.trim().toLowerCase());
-    if(!bills.length) return alert('මේ Customer ගේ Bill නෑ.');
-    const total=bills.reduce((s,b)=>s+Number(b.total||0),0), due=bills.reduce((s,b)=>s+Number(b.balance||0),0);
-    alert(`👤 ${name}\nBills: ${bills.length}\nTotal: Rs.${total.toLocaleString()}\nDue: Rs.${due.toLocaleString()}\nLast Bill: ${bills[0].id} - ${bills[0].date}`);
-  };
-  window.radsMonthlyChart = () => {
-    const months={}; (cloudData.bills||[]).forEach(b=>{ const m=String(b.date||'').slice(0,7); months[m]=(months[m]||0)+Number(b.total||0); });
-    alert(`📈 MONTHLY SALES:\n`+Object.entries(months).sort().map(([m,amt])=>`${m}: Rs.${amt.toLocaleString()} ${'█'.repeat(Math.min(20, Math.round(amt/10000)))}`).join('\n'));
-  };
-  window.radsBackupReminder = () => {
-    const last=cloudData.sixMonthSummary?.lastResetDate||'කවදාවත් නෑ';
-    alert(`💾 BACKUP REMINDER\nLast Reset: ${last}\nBills: ${(cloudData.bills||[]).length}\n\nමාස 6න් 6ට Reports → PDF Book Backup කරන්න. Jun 30 / Dec 31 අනිවාර්යයි.`);
+  window.radsEditExtraItem = (i) => { const it=(cloudData.extraItems||[])[i]; if(!it) return; setTimeout(()=>{ const c=document.getElementById('ex_code'); if(c) c.value=it.code; const n=document.getElementById('ex_name'); if(n) n.value=it.name; const s=document.getElementById('ex_size'); if(s) s.value=it.size; const r=document.getElementById('ex_rate'); if(r) r.value=it.rate; },50); document.getElementById('ex_code')?.focus(); };
+  window.radsDelExtraItem = async (i) => { const it=(cloudData.extraItems||[])[i]; if(!it||!confirm(`${it.code} Delete කරන්නද?`)) return; try{ await commitUpdate('Extra Item Delete',(state)=>{ state.extraItems=(state.extraItems||[]).filter((_,j)=>j!==i); }); radsOpenExtraItems(); }catch(e){ alert(e.message); } };
+  window.radsAddExtraToBill = (code) => {
+    const it=(cloudData.extraItems||[]).find(x=>x.code===code); if(!it) return;
+    // Bill / Chit / Job ඔක්කොටම Link - Bill එකට Add කරනවා, මිල Cashier එකට Auto යනවා
+    const d=ui.draftBill; const blank=d.items.findIndex(x=>!x.name&&!x.baseName);
+    const newIt={baseName:it.name, name:`${it.name} [${it.code}] ${it.size}`, qty:1, price:Number(it.rate||0), w:'', h:'', rate:Number(it.rate||0), unit:it.unit, extraCode:it.code};
+    if(blank>=0) d.items.splice(blank,1,newIt); else d.items.push(newIt);
+    setPage('newbill'); alert(`✅ ${it.code} - ${it.name} Bill එකට Add වුණා. මිල Rs.${Number(it.rate||0).toLocaleString()} Cashier එකට යනවා.`);
   };
 
   window.saveNewBill = async (printAfter = false) => {
@@ -1171,6 +1189,8 @@
     if (adv > 0 && d.payMethod === 'Cash') playSoundEffect('cashIn');
     window.radsPlayAlert('bill'); window.radsSpeakBill(total, bal);
     if(d.fromChitId){ try{ window.radsNotify && window.radsNotify('✅ Chit Bill වුණා', `${d.fromChitNo||''} Chit එක Bill වුණා - ${billId}`); }catch(e){} }
+    // Bill කැඩුවම Order Auto Delete - Transaction එකෙන් Delete වුණත්, Local එකෙත් අනිවාර්යයෙන් අයින් කරනවා
+    if(d.fromChitId){ cloudData.chits=(cloudData.chits||[]).filter(c=>c.id!==d.fromChitId); }
     const resetDraft = () => { ui.draftBill = { customer: '', custPhone: '', date: getColomboDate(), cashier: ui.user.name, floor: ui.selectedCashierFloor, payMethod: 'Cash', items: [{ baseName: '', w: '', h: '', rate: '', manualRate: false, name: '', qty: 1, price: 0 }], pending: false, serviceCharge: 0, serviceNote: '', advance: 0 }; render(); };
     if (printAfter) { setTimeout(() => { window.print(); resetDraft(); }, 200); } else { resetDraft(); }
   };
@@ -1933,7 +1953,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
     ].filter(n => n.allow);
   }
 
-  const headerPages = ['newbill','printqueue','payroll','pending','bookings','tea','profile'];
+  const headerPages = ['printqueue','payroll','pending','bookings','tea','profile'];
   function headerIcon(n) {
     return `<button type="button" class="relative rounded-lg bg-white/10 hover:bg-white/25 p-2 group" onclick="setPage('${n.id}')" aria-label="${n.label}" title="${n.label}">${n.icon}${n.badge?`<sup class="rounded bg-amber-400 text-black px-1">${n.badge}</sup>`:''}<span aria-hidden="true" class="pointer-events-none absolute top-full right-0 z-50 hidden whitespace-nowrap bg-black px-2 py-1 text-xs text-white group-hover:block group-focus-visible:block">${n.label}</span></button>`;
   }
@@ -1991,7 +2011,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
             ${getNavItems().filter(n=>headerPages.includes(n.id)&&n.id!=='profile').map(headerIcon).join('')}
             ${headerIcon(getNavItems().find(n=>n.id==='profile'))}
             ${isBossOrFamily(u) ? `<button onclick="ui.tvMode=true; render();" class="bg-black/70 border border-gray-600 px-2.5 py-1.5 rounded-lg text-[11px] font-black">📺 TV</button>` : ''}
-            <button onclick="radsRateCalc()" title="Rate Calculator" aria-label="Rate Calculator" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📐</button><button onclick="radsOpenChits()" title="Send Chit" aria-label="Send Chit" class="relative bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px] font-black">🧾${(cloudData.chits||[]).length?`<sup class="absolute -top-1 -right-1 rounded bg-amber-400 text-black px-1 text-[9px]">${(cloudData.chits||[]).length}</sup>`:''}</button><button onclick="radsEnableNotifications()" class="bg-amber-400 text-black px-2.5 py-1.5 rounded-lg text-[11px] font-black">🔔 Notifications</button><button onclick="document.getElementById('radsGetApp')?.showModal()" class="bg-white text-[#E31E24] px-2.5 py-1.5 rounded-lg text-[11px] font-black">📱 Get App</button><button onclick="logout()" class="bg-[#E31E24] hover:bg-red-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">Logout</button>
+            <button onclick="radsOpenExtraItems()" title="Extra Items - Code" aria-label="Extra Items" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📦</button><button onclick="radsRateCalc()" title="Rate Calculator" aria-label="Rate Calculator" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📐</button><button onclick="radsOpenChits()" title="Send Chit" aria-label="Send Chit" class="relative bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px] font-black">🧾${(cloudData.chits||[]).length?`<sup class="absolute -top-1 -right-1 rounded bg-amber-400 text-black px-1 text-[9px]">${(cloudData.chits||[]).length}</sup>`:''}</button><button onclick="radsEnableNotifications()" class="bg-amber-400 text-black px-2.5 py-1.5 rounded-lg text-[11px] font-black">🔔 Notifications</button><button onclick="document.getElementById('radsGetApp')?.showModal()" class="bg-white text-[#E31E24] px-2.5 py-1.5 rounded-lg text-[11px] font-black">📱 Get App</button><button onclick="logout()" class="bg-[#E31E24] hover:bg-red-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">Logout</button>
           </div>
         </div>
       </div>
@@ -4573,19 +4593,33 @@ window.radsOpenPlates=()=>{
 };
 function renderAppGuide() {
   const sections=[
-    ['පිවිසීම සහ Dashboard','ඔබගේ පරිශීලක ගිණුමෙන් ඇතුළු වන්න. මෙනුවෙන් අවශ්‍ය අංශය තෝරන්න. Dashboard එකේ අද Cash, Bank, වියදම් සහ drawer balance බලන්න.'],
-    ['අලුත් බිල සහ Receipt','+ බිල ඔබන්න. නම, දුරකථනය, item, ප්‍රමාණය සහ මිල දාන්න. මුදල් ලැබුණා නම් ගෙවීමේ ක්‍රමය සහ මුදල දාන්න. බිල පරීක්ෂා කර තහවුරු කර Save හෝ Save & Print ඔබන්න. බිල් ඉතිහාසයේ අංකය තෝරා නැවත මුද්‍රණය හෝ WhatsApp කළ හැකියි.'],
-    ['Number Plate','අලුත් බිලේ Number Plate ඔබන්න. NC-AWB 2020 වැනි අංකයක පළාත් කේතය NC, අකුරු AWB සහ අංක 2020 වෙන වෙනම දාන්න. මුල් AB 1234 ආකෘතියට පළාත් කේතය හිස් තබන්න. Plate මිල, නම සහ WhatsApp අංකය දාන්න. වෙනම ලැයිස්තුවට Plate History ඔබන්න.'],
-    ['බිල් සහ ලැබුණු ආදායම','මෙනුවේ ආදායම් වාර්තා තෝරන්න. Tinted වැනි වර්ගයක් ටයිප් කර දින දෙක දී සොයන්න. Number Plate වාර්තාවේ වාහන අංකයකින්ද සෙවිය හැකියි. ලැබීම් ගෙවූ දිනයෙන් සහ බිල් වටිනාකම බිල් දිනයෙන් ගණන් වේ.'],
-    ['ණය සහ කොටස් ගෙවීම්','Pending Bills හෝ Bill History වෙතින් අදාළ බිලේ Collect ඔබන්න. ලැබුණු මුදල සහ Cash හෝ Bank තහවුරු කරන්න. ඉතිරි මුදල බිල් වාර්තාවෙන් බලන්න.'],
-    ['Cash Counter සහ Petty Cash','නිවැරදි cashier එක තෝරන්න. සාමාන්‍ය වියදම් Expenses හරහා දාන්න. මිලදී ගැනීමකට කලින් මුදල් දුන්නොත් Petty Cash හි මුදල් නිකුත් කරන්න ඔබන්න. පස්සේ එම සටහනෙන් ඉතුරු මුදල භාරගන්න. සැබෑ වියදම ස්වයංක්‍රීයව සටහන් වේ.'],
-    ['තේ මුදල්, Payroll සහ Leave','Tea & Leaves හි සේවක පැමිණීම හා තේ මුදල් වෙන් කිරීම සටහන් කරන්න. Leave Roster හි දිනය, වර්ගය සහ හේතුව දාලා ඉල්ලීම ඉදිරිපත් කරන්න. අවසර ඇති පරිශීලකයා Payroll & OT වෙතින් fingerprint CSV එක load කර සටහන් බලන්න.'],
-    ['Quotation, වැඩ සහ මුද්‍රණය','Quotation වලින් මිල ගණන් සකසා PDF ගන්න. Jobs & Bank හි වැඩ සහ ගෙවීම් සටහන් කරන්න. Print Queue හි Job එකට file එක සහ විස්තර එකතු කර printing room වෙත යවන්න. Sticker & Fixing තුළ වාහන සහ site bookings පාලනය කරන්න.'],
-    ['Stock සහ Rate Card','Stock Alert වෙතින් ඇතුළත් තොග, භාවිතය සහ ඉතිරිය බලන්න. අවසර තිබේ නම් අලුත් stock එකතු කරන්න, ගණන නිවැරදි කරන්න හෝ archive කරන්න. Rate Card එකේ සේවා මිල බලන්න.'],
-    ['Reports, Team Chat සහ Profile','6PM Report වෙතින් දෛනික ගණන් බලන්න, A4 print කරන්න හෝ backup එක බාගන්න. Team Chat & WA වෙතින් කණ්ඩායම් පණිවිඩ බලන්න. My Profile වෙතින් ඔබේ විස්තර යාවත්කාලීන කරන්න.']
+    ['🔰 අලුතෙන් එන කෙනෙකුට - පලවෙනි දවසේ කරන්න ඕන ටික (5 min)','1) ඔයාගේ නම තෝරලා Password ගහලා Login වෙන්න. 2) උඩින් 🔔 Notifications ඔබලා Allow කරන්න - නැත්තන් Alert එන්නේ නෑ. 3) Dashboard එකේ අද Cash, Bank, වියදම් බලන්න. 4) Cashier එකේ ඔයාගේ Cashier එක තෝරන්න - Ground / Upper A / Upper B. 5) Bill එකක් දාන්න කලින් Rate Calculator (📐) එකෙන් මිල බලන්න. වැරදුණොත් බය වෙන්න එපා - Delete කරනවා වෙනුවට Family ට කියන්න.'],
+    ['🏠 Dashboard - මුලින්ම පේන තැන','අද Cash Drawer, Bank Transfers, Expenses, Customer ණය, Month Net Profit ඔක්කොම එක තැන. 🎯 Daily Target එකේ Progress Bar එකෙන් අද Target එකට කීයක් හරි ගියාද කියලා පේනවා.'],
+    ['🧾 New Bill - Bill කඩන විදිය (Keyboard එකෙන්ම පුළුවන්)','Customer නම + Phone ගහන්න. Item එක තෝරන්න - Rate Card එකෙන් Auto Rate වැටෙනවා. W x H දුන්නම Unit Price = W x H x Rate. Rate එක වෙනස් කරන්න ඕන නම් Manual Rate එක ගහන්න. Rate නැතුව කෙලින්ම Price එක දාන්න ඕන නම් Direct Price (Unit Price) එකේ ගහන්න. Qty, Service Charge, Service Note දාලා TOTAL / PAID / BALANCE බලලා Save / Save & Print ඔබන්න. Bill එක හැදුවම කටින් කියනවා + Sound එකක් එනවා. එකම වෙලාවේ දෙන්නෙක් Bill දැම්මත් දෙකම බේරෙනවා - Transaction විදියට Save වෙන නිසා.'],
+    ['💰 Cashier - Cashier 01 / 02 / 03','Cashier 01 = Ground, Cashier 02 = Upper A, Cashier 03 = Upper B (Counter3). උඩින් ✓ SELECTED කියලා තියෙන එක තමයි දැන් තෝරලා තියෙන Cashier එක. Expenses, Petty Cash, Tea, BBD ඔක්කොම ඒ Cashier එකෙන්ම යනවා. වැරදි Cashier එකකින් දැම්මොත් Balance වැරදෙනවා - ඒ නිසා මුලින්ම Cashier එක Check කරන්න.'],
+    ['🧾 Chit - Designer ↔ Cashier (Order Box)','උඩින් 🧾 Icon එක ඔබන්න. Designer වැඩක් කරාම Order Box එකේ Customer, Details, Item, W, H, Rate (Auto / Manual), Qty, Unit Price (Direct), Service Charge, Service Note, Paid, Balance දාලා Chit යවන්න. Chit එකට CH-001 වගේ අංකයක් වැටෙනවා - ඒක Customer ට දෙන්න. Item නැතුවත් යවන්න පුළුවන් (Without Item). Photo එකක් දාන්නත් පුළුවන් - Auto Compress වෙලා 100KB විතර වෙනවා, Bill වුණ ගමන් Delete වෙනවා. 🔴 Urgent නම් රතු පාටින් උඩින්ම පේනවා. Status: Pending → Designing → Printing → Ready → Bill. Ready වුණාම Customer ට WhatsApp යනවා. Cashier Chit එකේ 🧾 Bill ඔබපු ගමන් Order එකේ තිබ්බ ඔක්කොම Bill එකට Auto Fill වෙනවා. Bill ඔබපු ගමන් Order එක Auto Delete වෙනවා. Order දැම්මේ කවුද කියලා Chit එකේ ලොකුවට පේනවා. Cancel / Hold කරන්නත් පුළුවන්.'],
+    ['📦 අමතර Items - Code එකත් එක්ක','උඩින් 📦 ඔබන්න. Mug (MUG-01), සමරු, Light Board, Rocks, Number Plate Casing, Print Materials (Flex / Vinyl / Backlit - අඩියෙන්), Vehicle Tinted, Photo Frame, Roll Up Banner, Stand Board, L Board, Hospital Badge, Bus Name, Car Tinted, Laser Cut, CNC Cut, Budu Saranai Banner, CV, FB Post, Rotation Board වගේ 22ක් තියෙනවා. එකකට Code, නම, වර්ගය, Size, Unit (Piece / Sqft), Rate තියෙනවා. අලුත් එකක් Add කරන්න Code + නම + Rate දෙන්න. පරණ එකක් වෙනස් කරන්න ඒ Code එකම ගහලා අලුත් Rate දෙන්න. බඩුවේ Code එක අලවලා තියාගන්න. Bill / Chit / Job වල Code එක ගහපු ගමන් මිල තනියම වැටෙනවා, Cashier එකට Auto යනවා.'],
+    ['📐 Rate Calculator','උඩින් 📐 ඔබන්න. Width, Height, Rate ගහපු ගමන් W x H x Rate = Total කියලා පෙන්නනවා. Customer ට Bill කඩන්න කලින් මිල කියන්න.'],
+    ['🛠️ Jobs & Bank - වැඩ + Job Add','Job එකක් Add කරද්දි Designer, Customer, Details, Extra Item Code දාන්න පුළුවන්. Job එකේ Steps: Design / Print / Fixing / Payment. Bank Transfer ආවම Job එකට Bank එකෙන් ලැබුණා කියලා දාන්න. Job එකේ Bill No එක ගහපු ගමන් Payment Step එක Auto Tick වෙනවා.'],
+    ['🖨️ Print Queue','Job එකට File + විස්තර දාලා Printing Room එකට යවන්න. Printing Room එකෙන් Printed කරපු ගමන් Sound + Notification එනවා. Pending Print කීයක් තියෙනවද කියලා උඩින් Badge එකෙන් පේනවා.'],
+    ['📄 Quotation','Customer ට මිල කියන්න Quotation හදන්න. Items, Size, Rate දාලා PDF ගන්න. Quotation එකෙන්ම Bill එකට යන්නත් පුළුවන්.'],
+    ['☕ Tea & Leaves','Tea එකේදි Staff ගේ පැමිණීම + Tea මුදල් වෙන් කිරීම දාන්න. Leave Roster එකේ දිනය, වර්ගය, හේතුව දාලා Leave ඉල්ලන්න. Family Approve කරාම විතරක් Leave එක Confirm වෙනවා.'],
+    ['📦 Stock Alert + Yard Stock','Stock එකේ Flex, Sticker, Ink වගේ තොග, භාවිතය, ඉතිරිය බලන්න. ඉවර වෙන්න ළඟදි 📦 Stock Low Notification + Sound එනවා. Yard Stock එකේ Ground එකේ බඩු බලන්න.'],
+    ['🚗 Sticker & Fixing (Bookings)','වාහන Sticker, Fixing වැඩ වල Bookings දාන්න. දිනය, වාහන අංකය, Customer, වැඩේ දාන්න.'],
+    ['📐 Rate Card','සේවා මිල බලන්න. 10 sqft වලට අඩු / වැඩි Rate 2ක් තියෙනවා. Family විතරක් Rate වෙනස් කරන්න පුළුවන්.'],
+    ['⏳ Pending Bills + ණය Reminder','Pending Bills වලින් Balance තියෙන Bill එකේ Collect ඔබලා මුදල් ගන්න - Cash / Bank තෝරන්න. ණය තියෙන Customer කෙනෙක්ට WhatsApp එකෙන් Reminder යවන්න පුළුවන් - Reports එකෙන්.'],
+    ['💳 Payroll & OT + Fingerprint','Payroll එකේ Basic, OT, Tea, Advance, Leave බලන්න. Fingerprint CSV එක Load කරලා පැමිණීම බලන්න.'],
+    ['💬 Team Chat & WA','Team එකට Message යවන්න. Staff Approval, Chit, Leave වගේ Alert ඔක්කොම මෙතනත් පේනවා.'],
+    ['📊 Reports - 6PM Report + Backup (වැදගත්ම එක)','Reports එකේ අද Income, Expenses, Cashier 01 / 02 / 03 වෙන් වෙන් වශයෙන්, Summary, Daily Target, Top Customers, Monthly Chart, Bill Search, Customer History, Discount, Quick Expense, Duplicate Bill ඔක්කොම තියෙනවා. 6-Month Backup: Step 1 - 📕 PDF Book Backup ඔබලා Print → Save as PDF කරලා Book එක Save කරගන්න. Step 2 - Data 0 කරන්න ඔබන්න. Dec 31 Backup ගත්තම Jan 01 ඉදන් 0, Jun 30 Backup ගත්තම Jul 01 ඉදන් 0. Staff / Rate Card / Customers නැති වෙන්නේ නෑ.'],
+    ['🔔 Notifications + Sound','Chrome එකේ 🔔 Notifications Allow කරලා තියෙනවා නම්, Chrome Minimize කරලා තිබ්බත් Windows Notification එක එනවා - WhatsApp Web වගේ. Sound: Bill = ting-ting, Chit = tit-tit-ting, Approve = do-re-mi, Stock Low = buzz, Work Done = happy.'],
+    ['👥 Staff - New Member Approve','ඕන කෙනෙකුට New Member Add කරන්න පුළුවන් - ඒත් එකපාර Add වෙන්නේ නෑ. Pending Approval විදියට Family ට යනවා. Family ✅ Approve කරාම විතරක් Add වෙනවා.'],
+    ['🚘 Number Plate','Number Plate එකේදි NC-AWB 2020 වගේ පළාත් කේතය, අකුරු, අංකය වෙන වෙනම දාන්න. Plate History එකෙන් පරණ Plates හොයන්න.'],
+    ['📈 ආදායම් වාර්තා (Sales)','මාසේ Income, Expenses, Net, Customer ණය බලන්න. Tinted වගේ වර්ගයක් ටයිප් කරලා හොයන්න පුළුවන්.'],
+    ['👤 My Profile','ඔයාගේ නම, Phone, Password, Birthday වෙනස් කරන්න. Password එක කාටවත් කියන්න එපා.'],
+    ['⚠️ කරන්න එපා - වැරදීම්','1) වැරදි Cashier එකෙන් Bill දාන්න එපා. 2) Firebase Password එක කාටවත් දෙන්න එපා. 3) Internet නැති වෙලාවේ Bill දාන්න එපා - කොලේක ලියාගෙන Net ආවම දාන්න. 4) Delete කරන්න කලින් Family ට අහන්න - Delete වුණාම ආපහු ගන්න බෑ. 5) Backup එක අමතක කරන්න එපා - Jun 30 / Dec 31 අනිවාර්යයි.'],
   ];
-  return `<section class="max-w-4xl mx-auto p-4 space-y-3"><h2 class="text-xl font-black">සිංහල භාවිත මාර්ගෝපදේශය</h2>
-  ${sections.map(([title,description])=>`<details class="bg-white border rounded-xl p-3"><summary class="font-bold cursor-pointer">${title}</summary><p class="mt-2">${description}</p></details>`).join('')}
+  return `<section class="max-w-4xl mx-auto p-4 space-y-3"><h2 class="text-xl font-black">📖 සිංහල භාවිත මාර්ගෝපදේශය - අලුතෙන් එන අයට</h2><p class="text-sm text-gray-600">මේක කියෙව්වම System එකේ තියෙන පහසුකම් ඔක්කොම දැනගන්න පුළුවන්. එක එක Section එක ඔබලා බලන්න.</p>
+  ${sections.map(([title,description])=>`<details class="bg-white border rounded-xl p-3"><summary class="font-bold cursor-pointer">${title}</summary><p class="mt-2 text-sm leading-relaxed">${description}</p></details>`).join('')}
   <div class="bg-black text-white rounded-xl p-4"><strong>Technical Support · NS Udagedara</strong><br><a class="underline" href="https://wa.me/94769882044" target="_blank" rel="noopener noreferrer">WhatsApp 076 988 2044</a></div></section>`;
 }
 
