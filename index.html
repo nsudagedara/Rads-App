@@ -217,14 +217,14 @@
   import { getFirestore, doc, setDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
   const firebaseConfig = {
-    apiKey: "AIzaSyBKvn1xcoyR8DhCIXUG5HWOOw0_7CD_41c",
-    authDomain: "rads-sharing.firebaseapp.com",
-    projectId: "rads-sharing",
-    storageBucket: "rads-sharing.firebasestorage.app",
-    messagingSenderId: "18912563903",
-    appId: "1:18912563903:web:5b99cd20f9d6dff43a2c0a",
-    measurementId: "G-01X7TRJTRX"
-  };
+  apiKey: "AIzaSyDdtz184sCq307GqK_8JSdwT-COvfeyN-o",
+  authDomain: "rads-system-1db34.firebaseapp.com",
+  projectId: "rads-system-1db34",
+  storageBucket: "rads-system-1db34.firebasestorage.app",
+  messagingSenderId: "1036963759952",
+  appId: "1:1036963759952:web:4e52310ef0986bcd890e55",
+  measurementId: "G-0GK17WLD42"
+};
 
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
@@ -463,6 +463,15 @@
         const updatedMe = cloudData.staff.find(s => s.id === ui.user.id);
         if (updatedMe && !updatedMe.disabled) ui.user = updatedMe; else { ui.user=null; sessionStorage.removeItem('rads_logged_user'); }
       }
+      // V26: පරණ Plate Bill වලටත් plateOrders entry එකක් හදන්න (වෙනම Save)
+      if(Array.isArray(cloudData.bills)){
+        cloudData.plateOrders = cloudData.plateOrders || [];
+        for(const b of cloudData.bills){
+          if(b.items?.some(isPlate) && !cloudData.plateOrders.some(po=>po.billId===b.id)){
+            cloudData.plateOrders.unshift({id:'PL-'+b.id, billId:b.id, vehicle:b.vehicle||'', customer:b.customer||'', phone:b.custPhone||'', amount:b.total, date:b.date, dueAt:b.plateOrder?.dueAt||null, deliveryType:b.plateOrder?.deliveryType||(b.plateOrder?.dueAt?'later':'instant'), stage:plateStage(b), createdAt:Date.now()});
+          }
+        }
+      }
       ui.cloudSynced = true;
       cloudStartError='';
       render();
@@ -475,7 +484,7 @@
           const current=await transaction.get(stateDocRef);
           if(current.exists())return;
           const previous=await transaction.get(previousStateRef);
-          if(!previous.exists())throw Error('පරණ සේවක ගිණුම් හමු වුණේ නැහැ.');
+          if(!previous.exists()){ transaction.set(stateDocRef,freshRadsState({})); return; }
           transaction.set(stateDocRef,freshRadsState(previous.data()));
         });
       }catch(err){cloudStartError=err.message;render();}
@@ -1238,10 +1247,7 @@
   };
 
     // V21: Dead duplicate collectPayment removed - only commitUpdate version is used
-    // FIX: Hard-delete removed - bills must NEVER be permanently deleted (cashier balance / audit trail breaks).
-  // The active deleteBill below (voidHistory) only marks status='Void' and keeps the record.
-  // This old definition is kept as a no-op guard so a stale reference can never hard-delete.
-  window.deleteBill = async (billId) => { alert('Bill එකක් සම්පූර්ණයෙන් Delete කරන්න බැහැ. Void කරන්න විතරයි පුළුවන්.'); };
+    // V26: deleteBill = Boss hard-delete (voidHistory) - Bill එක සම්පූර්ණයෙන්ම මැකෙනවා
 
   window.submitPrintOrder = async () => {
     const dp = ui.draftPrint;
@@ -3849,13 +3855,20 @@ window.saveNewBill = (printAfter=false) => {
         if(previous)return previous;
         const b={...d,id:nextId(s.bills,'RADS-',3),reviewRequest:request,advance:0,bankPaid:0,payments:[],balance:d.total,status:'Pending'};
         if(d.items.some(isPlate)){
-          b.plateOrder={stage:'pending'};
-          if(String(d.plateHours??'').trim())b.plateOrder.dueAt=plateDue(d.plateHours);
+          // V26 PLATE: වෙලාව දුන්නොත් Pending, එසැනින් දුන්නොත් Delivered (Pending නෙවෙයි)
+          const hrsStr=String(d.plateHours??'').trim();
+          const hrs=hrsStr?Number(hrsStr):0;
+          const isLater=hrsStr!=='' && Number.isFinite(hrs) && hrs>0;
+          b.plateOrder={stage:isLater?'pending':'delivered', deliveryType:isLater?'later':'instant', plateHours:isLater?hrs:0};
+          if(isLater) b.plateOrder.dueAt=plateDue(hrs);
+          else { b.plateOrder.deliveredAt=Date.now(); b.plateOrder.dueAt=null; }
+          // V26 PLATE: Plate වෙනම Save - plateOrders list එකටත් දාන්න
+          (s.plateOrders ||= []).unshift({id:'PL-'+b.id, billId:b.id, vehicle:b.vehicle||d.vehicle||'', customer:b.customer||'', phone:b.custPhone||'', amount:b.total, date:b.date, dueAt:b.plateOrder.dueAt||null, deliveryType:b.plateOrder.deliveryType, stage:b.plateOrder.stage, createdAt:Date.now()});
         }
         delete b.plateHours;
         if(d.paid){
           // V12: Paid මුදල item cashier වලට බෙදලා දාන්න - හැම item එකකම සල්ලි ඒ item එකේ Cashier එකට.
-          const lines=[...d.items.map(i=>({amount:fixed(i.price*i.qty),floor:normalizeFloor(i.floor||d.floor)})),{amount:fixed(d.serviceCharge||0),floor:normalizeFloor(d.items[0]?.floor||d.floor)}].filter(l=>l.amount>0);
+          const lines=[...d.items.map(i=>({amount:fixed(i.price*i.qty),floor:isPlate(i)?'Ground':normalizeFloor(i.floor||d.floor)})),{amount:fixed(d.serviceCharge||0),floor:d.items.some(isPlate)?'Ground':normalizeFloor(d.items[0]?.floor||d.floor)}].filter(l=>l.amount>0);
           if(!lines.length)receiveMoney(b,d.paid,d.payMethod,d.floor,d.date,d.cashier,request);
           else{
             const totalLines=lines.reduce((s,l)=>s+l.amount,0); let remaining=fixed(d.paid);
@@ -4071,7 +4084,7 @@ async function voidHistory(type,ids) {
   const kind=type==='bills'?'Bill':'Petty Cash';
   const reason=prompt(`${kind} සටහන් ${ids.length}ක් ඉවත් කරන හේතුව`)?.trim();
   if (!reason) return;
-  if (!confirm(`${kind} සටහන් ${ids.length}ක් Void කරන්නද? අදාළ ශේෂ සහ වාර්තා යාවත්කාලීන වේ.`)) return;
+  if (!confirm(type==='bills' ? `${kind} සටහන් ${ids.length}ක් සම්පූර්ණයෙන්ම DELETE කරන්නද? මේක ආයේ ගන්න බෑ - Bill එක මැකිලා යනවා.` : `${kind} සටහන් ${ids.length}ක් Void කරන්නද? අදාළ ශේෂ සහ වාර්තා යාවත්කාලීන වේ.`)) return;
   const selected=new Set(ids);
   try {
     await commitUpdate(`Void ${kind} (${ids.length})`,(state,person)=>{
@@ -4082,9 +4095,12 @@ async function voidHistory(type,ids) {
       const details={date:todayISO(),time:new Date().toISOString(),by:person.id,byName:person.name,reason};
       for (const row of matches) {
         if (type==='bills') {
-          row.voidDetails={...details,previousStatus:row.status,previousBalance:row.balance};
-          row.status='Void';
-          row.balance=0;
+          // V26: Boss Delete කරපු පරණ Bill එක සම්පූර්ණයෙන්ම මැකෙනවා - Void වෙලා තියෙන්නේ නෑ
+          const idx=(state.bills||[]).indexOf(row);
+          if(idx>=0) state.bills.splice(idx,1);
+          // Plate Order එකත් මකන්න
+          if(state.plateOrders) state.plateOrders=state.plateOrders.filter(po=>po.billId!==row.id && po.id!=='PL-'+row.id);
+          (state.auditLogs ||= []).unshift({time:new Date().toISOString(),user:person.name,action:'Bill HARD DELETED '+row.id+' - '+reason});
           for (const job of state.jobs||[]) {
             if (job.steps&&String(job.billNo||'').toUpperCase()===String(row.id).toUpperCase()) {
               job.steps.Invoice=false;
@@ -4895,6 +4911,7 @@ window.radsPlateChange=async (id,action)=>{
       bill.plateOrder||={stage};
       if(action==='due'){bill.plateOrder.dueAt=dueAt;return;}
       Object.assign(bill.plateOrder,{stage:action,[action+'At']:Date.now(),[action+'By']:person.id});
+      const po=(state.plateOrders||[]).find(x=>x.billId===bill.id); if(po) po.stage=action;
     });
   }catch(err){alert(err.message);}
 };
@@ -5385,7 +5402,7 @@ window.render = render;
   <div class="rads-app-heading"><h2 id="radsGetAppTitle" style="font-weight:900;font-size:18px">Get RADS</h2><form method="dialog"><button style="border:1px solid #ddd;padding:6px 10px;border-radius:8px;font-weight:800" aria-label="Close">✕</button></form></div>
   <p style="font-size:12px;color:#555;margin:4px 0">ROSHAN ADVERTISING SERVICES App එක Phone එකට Install කරන්න</p>
   <div class="rads-app-tabs">
-    <button id="radsAndroid" type="button" aria-pressed="false">🤖 Android Users</button>
+    <button id="radsAndroid" type="button" aria-pressed="false">📲 Install - Android</button>
     <button id="radsApple" type="button" aria-pressed="false">🍎 Apple Users</button>
   </div>
   <p id="radsInstallStatus" role="status" style="font-size:12px;color:#333;min-height:18px"></p>
@@ -5416,7 +5433,7 @@ window.render = render;
  apple.addEventListener("click",()=>{ select("apple"); safari.href=appleMobile&&!inSafari&&appUrl.protocol==="https:" ? "x-safari-"+appUrl.href : appUrl.href; });
  safari.addEventListener("click",e=>{ if(!appleMobile||!inSafari) return; e.preventDefault(); status.textContent="You’re already in Safari. Tap Share → Add to Home Screen."; });
  document.getElementById("radsCopyLink").addEventListener("click",async ()=>{ try{ await navigator.clipboard.writeText(appUrl.href); status.textContent="Link copied. Paste it into Safari."; }catch{ status.textContent="RADS link: "+appUrl.href; } });
- android.addEventListener("click",async ()=>{ select("android"); if(isInstalled()){ status.textContent="RADS is already installed."; return; } if(!promptEvent){ status.textContent="Open RADS in Chrome on Android, then tap ⋮ → Install app or Add to Home screen."; return; } const ev=promptEvent; promptEvent=null; try{ await ev.prompt(); const ch=await ev.userChoice; if(ch.outcome==="accepted") dialog.close(); else status.textContent="Install from Chrome’s ⋮ menu when you’re ready."; }catch{ status.textContent="Open Chrome’s ⋮ menu and choose Install app or Add to Home screen."; } });
+ android.addEventListener("click",async ()=>{ select("android"); if(isInstalled()){ status.textContent="RADS is already installed."; return; } if(!promptEvent){ status.textContent="Chrome එකේ ⋮ → Install app / Add to Home screen ඔබන්න. (manifest.json + sw.js අලුත් Repo එකට දැම්මම, මේ Button එකෙන්ම Install Prompt එක එනවා)"; return; } const ev=promptEvent; promptEvent=null; try{ await ev.prompt(); const ch=await ev.userChoice; if(ch.outcome==="accepted") dialog.close(); else status.textContent="Install from Chrome’s ⋮ menu when you’re ready."; }catch{ status.textContent="Open Chrome’s ⋮ menu and choose Install app or Add to Home screen."; } });
  window.addEventListener("appinstalled",()=>{ installed=true; promptEvent=null; if(dialog.open) dialog.close(); });
  if("serviceWorker" in navigator){ navigator.serviceWorker.register("./sw.js").catch(()=>{}); }
 })();
