@@ -547,9 +547,10 @@
       } else {
         res.todayCashIncome += cashAmt;
         res.todayBankIncome += bankAmt;
-        const f = normalizeFloor(b.floor);
-        if (res[f] !== undefined) res[f] += cashAmt;
-        else res.Ground += cashAmt;
+        // V17 SPLIT: Item එකේ Cashier එකට අනුව සල්ලි බෙදෙනවා
+        const items=(b.items||[]); const itemTotals=items.map(it=>Number(it.price||0)*Number(it.qty||1)); const sumTot=itemTotals.reduce((a,c)=>a+c,0);
+        if(items.length && sumTot>0){ items.forEach((it,i)=>{ const f=normalizeFloor(it.floor||it.section||b.floor); const share=cashAmt*(itemTotals[i]/sumTot); if(res[f]!==undefined) res[f]+=share; else res.Ground+=share; }); }
+        else { const f = normalizeFloor(b.floor); if (res[f] !== undefined) res[f] += cashAmt; else res.Ground += cashAmt; }
       }
     });
 
@@ -573,7 +574,7 @@
       else res.Ground -= amt;
     });
 
-    res.Total = res.Ground + res.Upper; res.Counter3 = 0; // V8: Counter3 no longer exists - its old amounts are already folded into Upper above
+    res.Total = res.Ground + res.Upper + (res.Counter3||0);
     return res;
   }
 
@@ -2361,7 +2362,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
               ${cloudData.rates.map(r => `<option value="${r.name}">${r.isSqft ? `10-: Rs.${r.u10m} | 10+: Rs.${r.u10p}` : `Rs.${r.u10m}`}</option>`).join('')}
             </datalist>
 
-            <div class="rads-cashier-inline"><span>💰 Cashier</span>${['Ground','Upper','Counter3'].map(f=>`<button type="button" class="${d.floor===f?'sel':''}" onclick="ui.draftBill.floor='${f}'; ui.selectedCashierFloor='${f}'; if(ui.draftBill.items[0])ui.draftBill.items[0].floor='${f}'; render();">${f==='Ground'?'GROUND':f==='Upper'?'UPPER A':'UPPER B'}</button>`).join('')}</div>
+            <div class="rads-cashier-inline"><span>💰 Bill Cashier (Default)</span>${['Ground','Upper','Counter3'].map(f=>`<button type="button" class="${d.floor===f?'sel':''}" onclick="ui.draftBill.floor='${f}'; ui.selectedCashierFloor='${f}'; ui.draftBill.items.forEach(it=>it.floor='${f}'); render();">${f==='Ground'?'GROUND':f==='Upper'?'UPPER A':'UPPER B'}</button>`).join('')}</div>
             <div class="space-y-2">
               <div class="flex justify-between items-center">
                 <span class="text-xs font-black">Items (Auto Rate හෝ Manual Rate / Direct Price)</span>
@@ -2378,6 +2379,14 @@ window.withdrawMyTeaMoney = async (staffId) => {
                         onchange="onBillItemSelect(${idx}, this.value, 'draftBill')"
                         onkeydown="handleBillEnter(event, 'draftBill_w_${idx}')"
                         class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-white ${!String(it.baseName||it.name||'').trim()?'rads-field-error':''}" />
+                    </div>
+                    <div class="col-span-4 sm:col-span-2">
+                      <label class="text-[9px] font-bold text-gray-500 block">Cashier</label>
+                      <select onchange="ui.draftBill.items[${idx}].floor=this.value; render();" class="w-full border rounded px-1 py-1.5 text-[10px] font-black bg-amber-50">
+                        <option value="Ground" ${normalizeFloor(it.floor||d.floor)==='Ground'?'selected':''}>GROUND</option>
+                        <option value="Upper" ${normalizeFloor(it.floor||d.floor)==='Upper'?'selected':''}>UPPER A</option>
+                        <option value="Counter3" ${normalizeFloor(it.floor||d.floor)==='Counter3'?'selected':''}>UPPER B</option>
+                      </select>
                     </div>
                     <div class="col-span-3 sm:col-span-1">
                       <label class="text-[9px] font-bold text-gray-500 block text-center">W</label>
