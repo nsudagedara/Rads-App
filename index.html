@@ -868,6 +868,9 @@
 
   window.onBillItemSelect = (idx, val, target = 'draftBill') => {
     const item = ui[target].items[idx];
+    // V19: Extra Item Code එකෙන් තෝරලා නම් එවෙලෙම මිල වැටෙන්න ඕන
+    const extra=(cloudData.extraItems||[]).find(x=>x.code===val||String(val).startsWith(x.code+' -')||x.name===val);
+    if(extra && target==='draftBill'){ item.baseName=extra.name; item.name=`${extra.name} [${extra.code}] ${extra.size}`; item.rate=extra.rate; item.price=extra.rate; item.extraCode=extra.code; item.unit=extra.unit; render(); return; }
     item.baseName = val;
     item.manualRate = false;
     item.manualPrice = false; // V12: අලුත් item එකක් තෝරද්දී Direct Price lock එක අයින් කරන්න
@@ -1144,7 +1147,7 @@
   window.radsSaveExtraItem = async () => {
     const code=(document.getElementById('ex_code')?.value||'').trim().toUpperCase(); const name=(document.getElementById('ex_name')?.value||'').trim(); const cat=document.getElementById('ex_cat')?.value||'Other'; const size=(document.getElementById('ex_size')?.value||'').trim()||'Standard'; const unit=document.getElementById('ex_unit')?.value||'Piece'; const rate=Number(document.getElementById('ex_rate')?.value||0);
     if(!code||!name||!rate) return alert('Code, නම, Rate අනිවාර්යයි.');
-    try{ await commitUpdate('Extra Item '+code,(state)=>{ (state.extraItems ||= []); const ex=state.extraItems.find(x=>x.code===code); if(ex){ Object.assign(ex,{name,cat,size,unit,rate}); } else { state.extraItems.push({code,name,cat,size,unit,rate}); } }); alert(`✅ ${code} - ${name} Save වුණා.`); radsOpenExtraItems(); }catch(e){ alert(e.message); }
+    try{ await commitUpdate('Extra Item '+code,(state)=>{ (state.extraItems ||= []); const ex=state.extraItems.find(x=>x.code===code); if(ex){ Object.assign(ex,{name,cat,size,unit,rate}); } else { state.extraItems.push({code,name,cat,size,unit,rate}); } }); render(); alert(`✅ ${code} - ${name} Save වුණා. එවෙලෙම List එකේ පේනවා.`); radsOpenExtraItems(); }catch(e){ alert(e.message); }
   };
   window.radsEditExtraItem = (i) => { const it=(cloudData.extraItems||[])[i]; if(!it) return; setTimeout(()=>{ const c=document.getElementById('ex_code'); if(c) c.value=it.code; const n=document.getElementById('ex_name'); if(n) n.value=it.name; const s=document.getElementById('ex_size'); if(s) s.value=it.size; const r=document.getElementById('ex_rate'); if(r) r.value=it.rate; },50); document.getElementById('ex_code')?.focus(); };
   window.radsDelExtraItem = async (i) => { const it=(cloudData.extraItems||[])[i]; if(!it||!confirm(`${it.code} Delete කරන්නද?`)) return; try{ await commitUpdate('Extra Item Delete',(state)=>{ state.extraItems=(state.extraItems||[]).filter((_,j)=>j!==i); }); radsOpenExtraItems(); }catch(e){ alert(e.message); } };
@@ -1213,6 +1216,14 @@
   window.radsBrandingReceipt = (id) => { const j=(cloudData.brandingJobs||[]).find(x=>x.id===id); if(!j) return; const out=Math.max(0,Number(j.invoiceTotal||0)-Number(j.advance||0)-Number(j.paid||0)); const w=window.open('','_blank'); w.document.write(`<h2>ROSHAN ADVERTISING - Receipt</h2><p>Job ${j.jobNo} • ${j.customer} • ${j.category}</p><p>Invoice ${j.invNo} • Total Rs.${Number(j.invoiceTotal||0).toLocaleString()} • Advance Rs.${Number(j.advance||0).toLocaleString()} • Paid Rs.${Number(j.paid||0).toLocaleString()} • Outstanding Rs.${out.toLocaleString()}</p><p>Bank Ref: ${j.bankRef||'-'} • Date: ${j.lastPayDate||todayISO()}</p><p>Thank you.</p>`); w.print(); };
   window.radsDelBranding = async (id) => { if(!confirm('මේ Branding Job එක Delete කරන්නද?')) return; try{ await commitUpdate('Branding Delete',(state)=>{ state.brandingJobs=(state.brandingJobs||[]).filter(x=>x.id!==id); }); radsOpenBranding(); }catch(e){ alert(e.message); } };
 
+
+  window.radsAddBillItem = () => {
+    const d=ui.draftBill; const nIdx=d.items.length;
+    d.items.push({baseName:'',w:'',h:'',rate:'',manualRate:false,floor:(d.items[0]?.floor||d.floor||'Ground'),name:'',qty:1,price:0});
+    render();
+    // V19: Add කරපු ගමන් පෙන්නන්න - Tab මාරු කරන්න ඕන නෑ
+    setTimeout(()=>{ const el=document.getElementById('draftBill_item_'+nIdx); if(el) el.focus(); },50);
+  };
   window.saveNewBill = async (printAfter = false) => {
     const d = ui.draftBill;
     const itemsTotal = d.items.reduce((acc, it) => acc + (Number(it.qty) * Number(it.price)), 0);
@@ -2367,7 +2378,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
             <div class="space-y-2">
               <div class="flex justify-between items-center">
                 <span class="text-xs font-black">Items (Auto Rate හෝ Manual Rate / Direct Price)</span>
-                <button onclick="const nIdx=ui.draftBill.items.length; ui.draftBill.items.push({baseName:'',w:'',h:'',rate:'',manualRate:false,floor:(ui.draftBill.items[0]?.floor||ui.draftBill.floor),name:'',qty:1,price:0}); // V12: අලුත් item එකට පලවෙනි item එකේ Cashier එක auto render(); setTimeout(()=>document.getElementById('draftBill_item_'+nIdx)?.focus(),30);"
+                <button onclick="radsAddBillItem()" 
                   class="bg-black text-white px-2.5 py-1 rounded-lg text-xs font-bold">+ Add Item</button>
               </div>
               ${d.items.map((it, idx) => {
