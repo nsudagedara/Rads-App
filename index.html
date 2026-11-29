@@ -535,8 +535,8 @@
     return `<span class="px-2 py-0.5 text-[10px] font-bold rounded bg-gray-600 text-white">1+ Yr</span>`;
   }
 
-  function calcCashierBalances() {
-    const today = getColomboDate();
+  function calcCashierBalances(forDate) {
+    const today = forDate || getColomboDate();
     const res = { Ground: 0, Upper: 0, Counter3: 0, Total: 0, todayCashIncome: 0, todayBankIncome: 0, todayExpenses: 0, todayTeaDeducted: 0 };
 
     cloudData.bills.filter(b => b.date === today && b.status !== 'Pending').forEach(b => {
@@ -1139,7 +1139,7 @@
       <button onclick="radsSaveExtraItem()" class="w-full bg-[#E31E24] text-white py-2 rounded-xl text-sm font-black">➕ අලුත් Item Add / Code Update</button>
       <p class="text-[10px] text-gray-500">අලුත් Item එකක් නම් Code එක අලුතෙන් දෙන්න. පරණ එකක් වෙනස් කරන්න නම් ඒ Code එකම ගහලා අලුත් Rate / Size දාලා Save කරන්න.</p>
     </div>
-    <div class="space-y-1 max-h-[45vh] overflow-auto">${items.map((it,i)=>`<div class="flex justify-between items-center border rounded-lg p-2 bg-white text-xs"><span><b class="bg-black text-white px-1.5 py-0.5 rounded">${txt(it.code)}</b> <b>${txt(it.name)}</b> <span class="text-gray-500">(${txt(it.cat)} • ${txt(it.size)} • ${txt(it.unit)})</span></span><span class="flex gap-2 items-center"><b>Rs.${Number(it.rate||0).toLocaleString()}</b><button onclick="radsEditExtraItem(${i})" class="bg-blue-600 text-white px-2 py-1 rounded text-[10px]">✏️ Edit</button><button onclick="radsDelExtraItem(${i})" class="bg-red-600 text-white px-2 py-1 rounded text-[10px]">🗑️</button></span></div>`).join('')}</div>
+    <div class="space-y-1 max-h-[45vh] overflow-auto">${items.map((it,i)=>`<div class="flex justify-between items-center border rounded-lg p-2 bg-white text-xs"><span><b class="bg-black text-white px-1.5 py-0.5 rounded">${txt(it.code)}</b> <b>${txt(it.name)}</b> <span class="text-gray-500">(${txt(it.cat)} • ${txt(it.size)} • ${txt(it.unit)})</span></span><span class="flex gap-2 items-center"><b>Rs.${Number(it.rate||0).toLocaleString()}</b><button onclick="radsAddExtraToBill('${it.code}')" class="bg-emerald-600 text-white px-2 py-1 rounded text-[10px] font-black">➕ Bill එකට</button><button onclick="radsEditExtraItem(${i})" class="bg-blue-600 text-white px-2 py-1 rounded text-[10px]">✏️ Edit</button><button onclick="radsDelExtraItem(${i})" class="bg-red-600 text-white px-2 py-1 rounded text-[10px]">🗑️</button></span></div>`).join('')}</div>
     <div class="rads-actions"><button type="button" data-close>වසන්න</button></div>`;
     review.querySelector('[data-close]').onclick=()=>review.close();
     if(!review.open) review.showModal();
@@ -1224,46 +1224,7 @@
     // V19: Add කරපු ගමන් පෙන්නන්න - Tab මාරු කරන්න ඕන නෑ
     setTimeout(()=>{ const el=document.getElementById('draftBill_item_'+nIdx); if(el) el.focus(); },50);
   };
-  window.saveNewBill = async (printAfter = false) => {
-    const d = ui.draftBill;
-    const itemsTotal = d.items.reduce((acc, it) => acc + (Number(it.qty) * Number(it.price)), 0);
-    const total = itemsTotal + Number(d.serviceCharge || 0);
-    if (total <= 0) return alert('කරුණාකර බිලට අයිතම සහ මිල ඇතුළත් කරන්න.');
-    const adv = d.pending ? 0 : Number(d.advance || 0);
-    const bal = Math.max(0, total - adv);
-    const status = d.pending ? 'Pending' : (bal <= 0 ? 'FULL PAID' : 'Balance Due');
-    const isBankDirect = d.payMethod === 'Bank Transfer';
-    // FIX 01 - එකම වෙලාවේ Bill 2ක්: Bill ID එක දැන් length එකෙන් නෙවෙයි, Time + Random එකෙන්. Transaction එකෙන් අලුත්ම Data එක අරන් Bill එක දාන නිසා එකක්වත් Overwrite වෙන්නේ නෑ.
-    const billId = 'RADS-' + Date.now().toString().slice(-6) + '-' + Math.floor(Math.random()*90+10);
-    const billDate = (d.date||getColomboDate()); if(billDate>getColomboDate()){ alert('අනාගත දිනේකට Bill දාන්න බෑ. අද හෝ ඊයේ විතරයි.'); return; } const newBill = { id: billId, date: billDate, reasonFloor: (d.reasonFloor||d.floor), reasonOnly: !!d.reasonOnly, customer: d.customer || '-', custPhone: d.custPhone || '', cashier: ui.user.name, floor: d.floor, payMethod: d.payMethod, items: JSON.parse(JSON.stringify(d.items)), serviceCharge: Number(d.serviceCharge || 0), serviceNote: d.serviceNote, total, advance: isBankDirect ? 0 : adv, bankPaid: isBankDirect ? adv : 0, balance: bal, status };
-    try{
-      await commitUpdate(`Created Bill ${billId} (${d.payMethod}, Rs. ${total}, ${status})`, (state, person) => {
-        // Transaction ඇතුලේ අලුත්ම state එකේ Bills වලට දානවා - දෙන්නෙක් එකම වෙලාවේ දැම්මත් දෙකම බේරෙනවා
-        (state.bills ||= []).unshift(JSON.parse(JSON.stringify(newBill)));
-        if(d.fromChitId){ state.chits=(state.chits||[]).filter(c=>c.id!==d.fromChitId); }
-        if (d.customer && d.customer !== '-' && d.customer.length > 2) {
-          state.clientsDir = state.clientsDir || [];
-          const existing = state.clientsDir.find(c => c.name.toLowerCase() === d.customer.toLowerCase());
-          if (existing) { existing.jobsCount = (existing.jobsCount || 1) + 1; if (d.custPhone) existing.phone = d.custPhone; }
-          else { state.clientsDir.push({ name: d.customer, phone: d.custPhone || '', addr: 'Medirigiriya', jobsCount: 1 }); }
-        }
-        if (bal === 0) { (state.jobs||[]).forEach(j => { if (j.billNo && j.billNo.toUpperCase() === billId) j.steps.Payment = true; }); }
-        return billId;
-      });
-    }catch(e){
-      // Transaction එක Abort වුණොත් (දෙන්නෙක් එකම වෙලාවේ) - ආපහු එක පාරක් Try කරන්න කියනවා, Bill එක නැති වෙන්නේ නෑ
-      if(String(e.message||'').includes('එකවර')){ if(confirm('⚠️ අනිත් Cashier එකෙන් එකම වෙලාවේ Bill එකක් Save වුණා.\nඔයාගේ Bill එක තවම Save වුණේ නෑ. ආපහු Save කරන්නද?')) return window.saveNewBill(printAfter); return; }
-      return alert(e.message);
-    }
-    if (adv > 0 && d.payMethod === 'Cash') playSoundEffect('cashIn');
-    window.radsPlayAlert('bill'); window.radsSpeakBill(total, bal);
-    if(d.fromChitId){ try{ window.radsNotify && window.radsNotify('✅ Chit Bill වුණා', `${d.fromChitNo||''} Chit එක Bill වුණා - ${billId}`); }catch(e){} }
-    // Bill කැඩුවම Order Auto Delete - Transaction එකෙන් Delete වුණත්, Local එකෙත් අනිවාර්යයෙන් අයින් කරනවා
-    if(d.fromChitId){ cloudData.chits=(cloudData.chits||[]).filter(c=>c.id!==d.fromChitId); }
-    const resetDraft = () => { ui.draftBill = { customer: '', custPhone: '', date: getColomboDate(), cashier: ui.user.name, floor: ui.selectedCashierFloor, payMethod: 'Cash', items: [{ baseName: '', w: '', h: '', rate: '', manualRate: false, name: '', qty: 1, price: 0 }], pending: false, serviceCharge: 0, serviceNote: '', advance: 0 }; render(); };
-    if (printAfter) { setTimeout(() => { window.print(); resetDraft(); }, 200); } else { resetDraft(); }
-  };
-
+    // V21: Dead duplicate saveNewBill removed - only takeBillSnapshot version is used (fixes date bug)
   window.downloadZeroStoragePDF = (elementId, filename) => {
     const el = document.getElementById(elementId);
     if (!el) return;
@@ -1276,40 +1237,8 @@
     }).from(el).save();
   };
 
-  window.collectPayment = async (billId) => {
-    const bill = cloudData.bills.find(b => b.id === billId);
-    if (!bill) return;
-    const amtStr = prompt(`${bill.id} (Balance: Rs. ${bill.balance}) සඳහා ගෙවූ මුදල ඇතුළත් කරන්න:`, bill.balance);
-    if (!amtStr) return;
-    const paid = Number(amtStr);
-    if (isNaN(paid) || paid <= 0) return;
-    if (paid > Number(bill.balance || 0)) return alert('ගෙවූ මුදල ඉතිරි මුදලට වඩා වැඩියි. ඉතිරිය: Rs. ' + currency(bill.balance));
-
-    const isBank = confirm(`මෙම Rs. ${paid} ලැබුණේ BANK TRANSFER එකක් විදියටද?\n\n[OK] = Bank Transfer (Cashier එකට එකතු නොවේ)\n[Cancel] = Cash (Cashier Register එකට එකතු වේ)`);
-
-    if (isBank) {
-      bill.bankPaid = (bill.bankPaid || 0) + paid;
-      bill.payMethod = 'Bank Transfer';
-    } else {
-      bill.advance = (bill.advance || 0) + paid;
-      playSoundEffect('cashIn');
-    }
-
-    const totalPaid = (bill.advance || 0) + (bill.bankPaid || 0);
-    bill.balance = Math.max(0, bill.total - totalPaid);
-    bill.status = bill.balance === 0 ? 'FULL PAID' : 'Balance Due';
-
-    cloudData.jobs.forEach(j => {
-      if (j.billNo && j.billNo.toUpperCase() === bill.id.toUpperCase() && bill.balance === 0) {
-        j.steps.Payment = true;
-      }
-    });
-
-    await saveCloud(`Collected Rs. ${paid} (${isBank ? 'Bank Transfer' : 'Cash'}) for ${bill.id}`);
-    render();
-  };
-
-  // FIX: Hard-delete removed - bills must NEVER be permanently deleted (cashier balance / audit trail breaks).
+    // V21: Dead duplicate collectPayment removed - only commitUpdate version is used
+    // FIX: Hard-delete removed - bills must NEVER be permanently deleted (cashier balance / audit trail breaks).
   // The active deleteBill below (voidHistory) only marks status='Void' and keeps the record.
   // This old definition is kept as a no-op guard so a stale reference can never hard-delete.
   window.deleteBill = async (billId) => { alert('Bill එකක් සම්පූර්ණයෙන් Delete කරන්න බැහැ. Void කරන්න විතරයි පුළුවන්.'); };
@@ -3308,8 +3237,8 @@ window.withdrawMyTeaMoney = async (staffId) => {
   }
 
   function renderDailyReport() {
-    const today = getColomboDate();
-    const bals = calcCashierBalances();
+    const today = ui.reportDate || getColomboDate();
+    const bals = calcCashierBalances(today);
     const mStats = calcMonthlyStats();
     const todayBills = paymentRows(cloudData).filter(p=>p.date===today).map(p=>{const b=cloudData.bills.find(b=>b.id===p.bill);return {...b,advance:p.amount,bankPaid:0,payMethod:p.method};});
     const todayExpenses = cloudData.extraWorks.filter(e => e.date === today && !e.voidDetails);
@@ -3323,7 +3252,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
     return `
       <div class="max-w-4xl mx-auto p-4 space-y-4">
         <div class="bg-white p-4 rounded-2xl shadow border flex flex-wrap justify-between items-center gap-2">
-          <h2 class="font-black text-sm">🖨️ DAILY REPORT (A4 / 72mm) & BACKUP</h2>
+          <h2 class="font-black text-sm">🖨️ DAILY REPORT (A4 / 72mm) & BACKUP</h2><label class="text-xs">Report Date <input type="date" value="${today}" max="${getColomboDate()}" onchange="ui.reportDate=this.value; render();" class="border rounded px-2 py-1 text-xs font-black bg-blue-50"/></label>
           <div class="flex flex-wrap gap-1.5">
             <button onclick="openWhatsApp('${roshanPhone}', \`${detailedWaMsg}\`)" class="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold">📲 Send to Roshan</button>
             <button onclick="openWhatsApp('${swarnaPhone}', \`${detailedWaMsg}\`)" class="bg-teal-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold">📲 Send to Swarna</button>
@@ -3775,7 +3704,7 @@ function takeBillSnapshot() {
     const rAmt = fixed(d.reasonAmount||0);
     if (!reason) throw Error('Item නැති Bill එකට හේතුව (Reason) දාන්න. උදා: පරණ Bill එකක ඉතිරිය, Advance, Donation');
     if (!Number.isFinite(rAmt)||rAmt<=0) throw Error('Item නැති Bill එකට Amount එක (Rs.) දාන්න.');
-    items = [{baseName:reason, name:reason, qty:1, price:rAmt, reasonOnly:true, section:'Reason Only'}];
+    items = [{baseName:reason, name:reason, qty:1, price:rAmt, reasonOnly:true, floor:normalizeFloor(d.reasonFloor||d.floor||'Ground'), section:'Reason Only'}];
   } else {
     if (!items.length || items.length !== d.items.length) throw Error('සෑම item එකකටම නමක් ඇතුළත් කරන්න.');
   }
@@ -3801,7 +3730,10 @@ function takeBillSnapshot() {
   if(!d.pending&&d.paid===0)throw Error('මුදල් ලැබුණා නම් Paid / Advance එකට දාන්න. මුදල් ලැබුණේ නැත්නම් “ගෙවීමක් නැහැ” තෝරන්න.');
   if (![d.serviceCharge,d.total,d.paid].every(Number.isFinite)||d.total<=0||d.serviceCharge<0||d.paid<0||d.paid>d.total) throw Error('Total, service charge සහ ගෙවූ මුදල පරීක්ෂා කරන්න.');
   d.balance = fixed(d.total-d.paid);
-  d.date = todayISO();
+  // V20 FIX: ඊයේ දිනේ තෝරලා තිබ්බොත් ඒ දිනේම තියාගන්න - අද දිනේට මාරු කරන්න එපා
+  const pickedDate = String(ui.draftBill.date||'').trim();
+  if(pickedDate && pickedDate>getColomboDate()) throw Error('අනාගත දිනේකට Bill දාන්න බෑ. අද හෝ ඊයේ විතරයි.');
+  d.date = pickedDate || todayISO();
   d.time = getColomboNow().toTimeString().slice(0,5); // V12: bill එකේ වෙලාව
   d.branch='Medirigiriya';
   d.cashier=ui.user.name;
@@ -3899,7 +3831,7 @@ window.saveNewBill = (printAfter=false) => {
   try {d=takeBillSnapshot();} catch(err){return alert(err.message);}
   savedReceipt=null;
   const request=uuid();
-  review.innerHTML=`<h2>බිල තහවුරු කරන්න</h2><p style="background:#2563eb;color:#fff;font-weight:900;padding:10px 12px;border-radius:10px;font-size:16px">💰 සල්ලි + වැඩේ දෙකම යන්නේ: ${txt(billCashierLabel(d.floor))} ට<br><span style="font-size:12px">⚠️ Save කරන්න කලින් මේ Cashier එක හරියටම බලන්න</span></p><p>විස්තර සහ cashier එක පරීක්ෂා කරන්න.</p>${printableBill(d,true)}
+  review.innerHTML=`<h2>බිල තහවුරු කරන්න</h2><p style="background:#2563eb;color:#fff;font-weight:900;padding:10px 12px;border-radius:10px;font-size:16px">📅 Bill Date: ${txt(d.date)} ${d.date!==todayISO()?'<span style="background:#facc15;color:#000;padding:2px 6px;border-radius:6px;font-size:11px">ඊයේ Bill එක - ඊයේ Total එකට යනවා</span>':''}<br>💰 සල්ලි බෙදෙන්නේ Item එකේ Cashier එකට: ${d.items.map(i=>`${txt(i.name)} → ${txt(billCashierLabel(i.floor||d.floor))}`).join(' | ')}<br><span style="font-size:12px">⚠️ Save කරන්න කලින් Date එකයි Cashier එකයි හරියටම බලන්න</span></p><p>විස්තර සහ cashier එක පරීක්ෂා කරන්න.</p>${printableBill(d,true)}
   <label><input type="checkbox" id="rads-reviewed"> මම විස්තර පරීක්ෂා කළා</label><p role="alert" id="rads-error"></p>
   <div class="rads-actions"><button type="button" data-edit>ආපසු සංස්කරණය</button><button type="button" data-save disabled>${printAfter?'තහවුරු කර Save & Print':'තහවුරු කර Save'}</button></div>`;
   const approve = review.querySelector('[data-save]');
@@ -3923,7 +3855,7 @@ window.saveNewBill = (printAfter=false) => {
         delete b.plateHours;
         if(d.paid){
           // V12: Paid මුදල item cashier වලට බෙදලා දාන්න - හැම item එකකම සල්ලි ඒ item එකේ Cashier එකට.
-          const lines=[...d.items.map(i=>({amount:fixed(i.price*i.qty),floor:normalizeFloor(i.floor||d.floor)})),{amount:fixed(d.serviceCharge||0),floor:normalizeFloor(d.floor)}].filter(l=>l.amount>0);
+          const lines=[...d.items.map(i=>({amount:fixed(i.price*i.qty),floor:normalizeFloor(i.floor||d.floor)})),{amount:fixed(d.serviceCharge||0),floor:normalizeFloor(d.items[0]?.floor||d.floor)}].filter(l=>l.amount>0);
           if(!lines.length)receiveMoney(b,d.paid,d.payMethod,d.floor,d.date,d.cashier,request);
           else{
             const totalLines=lines.reduce((s,l)=>s+l.amount,0); let remaining=fixed(d.paid);
