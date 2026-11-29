@@ -234,7 +234,7 @@
   try { const oldApp = initializeApp(oldSharingConfig, "oldSharingApp"); oldDb = getFirestore(oldApp); } catch(e) { oldDb = null; }
   async function fetchOldSharingData(){
     if(!oldDb) return null;
-    for(const name of ["main_state_2026_11_23","main_state_v4_final"]){
+    for(const name of ["main_state","main_state_2026_11_23","main_state_v4_final"]){
       try { const s = await getDoc(doc(oldDb, "rads_agency", name)); if(s.exists() && s.data() && Array.isArray(s.data().staff) && s.data().staff.length) return {docName:name, data:s.data()}; } catch(e) {}
     }
     return null;
