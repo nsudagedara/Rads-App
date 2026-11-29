@@ -1155,6 +1155,62 @@
     setPage('newbill'); alert(`✅ ${it.code} - ${it.name} Bill එකට Add වුණා. මිල Rs.${Number(it.rate||0).toLocaleString()} Cashier එකට යනවා.`);
   };
 
+
+  // ---- COMPANY BRANDING - Request -> Bank Transfer ----
+  window.radsCanSeeOutstanding = () => {
+    const u=ui.user||{}; const role=String(u.role||u.job||'').toLowerCase(); const name=String(u.name||'').toLowerCase();
+    return (typeof isBossOrFamily==='function' && isBossOrFamily(u)) || role.includes('account') || role.includes('cashier') && false || name.includes('account');
+  };
+  window.radsBrandingCats = ['Vehicle Sticker','Freezer Branding','Stall Branding','Boards','Shop Branding','Hoardings'];
+  window.radsOpenBranding = () => {
+    const jobs=(cloudData.brandingJobs||[]).slice().reverse();
+    const canSee=window.radsCanSeeOutstanding();
+    const totOut=jobs.reduce((s,j)=>s+Math.max(0,Number(j.invoiceTotal||j.total||0)-Number(j.advance||0)-Number(j.paid||0)),0);
+    review.innerHTML=`<h2>🏢 Company Branding - Request → Bank Transfer</h2>
+    <p class="text-xs text-gray-600 mb-2">Customer Request → Job Category → Quotation → Approval → Advance → Artwork → Production → Installation → Sign-off → Final Invoice → Payment → Bank Confirm → Receipt</p>
+    ${canSee?`<div class="bg-black text-white rounded-xl p-3 mb-2 flex justify-between"><span>Outstanding (Accounts Receivable)</span><b>Rs.${Number(totOut).toLocaleString()}</b></div>`:`<div class="bg-amber-100 rounded-xl p-2 text-xs mb-2">Outstanding / Bank විස්තර පේන්නේ Account + Family ට විතරයි.</div>`}
+    <div class="bg-gray-50 border rounded-xl p-3 space-y-2 mb-3">
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-xs font-bold">Customer / Company<input id="br_cust" class="w-full border rounded-lg p-2 text-xs" placeholder="Company නම"/></label>
+        <label class="text-xs font-bold">Contact Person<input id="br_contact" class="w-full border rounded-lg p-2 text-xs" placeholder="කෙනාගේ නම"/></label>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <label class="text-xs font-bold">Phone<input id="br_phone" class="w-full border rounded-lg p-2 text-xs" placeholder="07..."/></label>
+        <label class="text-xs font-bold">Site / Location<input id="br_site" class="w-full border rounded-lg p-2 text-xs" placeholder="කොහෙද වැඩේ"/></label>
+        <label class="text-xs font-bold">Due Date<input id="br_due" type="date" class="w-full border rounded-lg p-2 text-xs"/></label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-xs font-bold">Job Category<select id="br_cat" class="w-full border rounded-lg p-2 text-xs"><option>Vehicle Sticker</option><option>Freezer Branding</option><option>Stall Branding</option><option>Boards</option><option>Shop Branding</option><option>Hoardings</option></select></label>
+        <label class="text-xs font-bold">Job Status<select id="br_status" class="w-full border rounded-lg p-2 text-xs"><option>Customer Request</option><option>Quotation Sent</option><option>Quote Approved</option><option>Advance Received</option><option>Artwork Approved</option><option>In Production</option><option>Installation Scheduled</option><option>Completed - Sign-off Done</option><option>Final Invoice Sent</option><option>Paid</option></select></label>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <label class="text-xs font-bold">Quotation No<input id="br_qno" class="w-full border rounded-lg p-2 text-xs" placeholder="Q-001"/></label>
+        <label class="text-xs font-bold">Quotation Amount Rs<input id="br_qamt" type="number" class="w-full border rounded-lg p-2 text-xs"/></label>
+        <label class="text-xs font-bold">PO No (තිබේ නම්)<input id="br_po" class="w-full border rounded-lg p-2 text-xs" placeholder="PO-..."/></label>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <label class="text-xs font-bold">Invoice No<input id="br_inv" class="w-full border rounded-lg p-2 text-xs" placeholder="INV-001"/></label>
+        <label class="text-xs font-bold">Invoice Total Rs<input id="br_total" type="number" class="w-full border rounded-lg p-2 text-xs"/></label>
+        <label class="text-xs font-bold">Advance Rs<input id="br_adv" type="number" class="w-full border rounded-lg p-2 text-xs"/></label>
+      </div>
+      <label class="text-xs font-bold">වැඩේ විස්තර<textarea id="br_desc" class="w-full border rounded-lg p-2 text-xs" rows="2" placeholder="වාහන ගණන, ප්‍රමාණ, අලවන කොටස්, Material..."></textarea></label>
+      <button onclick="radsSaveBranding()" class="w-full bg-[#E31E24] text-white py-2 rounded-xl text-sm font-black">➕ Branding Job Add / Save</button>
+    </div>
+    <div class="space-y-2 max-h-[45vh] overflow-auto">${jobs.length?jobs.map(j=>{ const out=Math.max(0,Number(j.invoiceTotal||j.total||0)-Number(j.advance||0)-Number(j.paid||0)); const paySt=out<=0&&Number(j.invoiceTotal||0)>0?'Paid':Number(j.paid||0)+Number(j.advance||0)>0?'Partially Paid':'Outstanding'; const overdue=out>0&&j.dueDate&&j.dueDate<todayISO()?' • Overdue':''; return `<div class="border rounded-xl p-2 bg-white text-xs"><div class="flex justify-between gap-2"><b>${txt(j.jobNo||'')} • ${txt(j.customer)}</b><span class="bg-black text-white px-2 py-0.5 rounded">${txt(j.category)}</span></div><div class="text-gray-600">${txt(j.status)} • ${txt(j.site||'')} • Due ${txt(j.dueDate||'-')} • Q:${txt(j.quoteNo||'-')} • PO:${txt(j.poNo||'-')} • INV:${txt(j.invNo||'-')}</div><div class="mt-1">${canSee?`<b>Total Rs.${Number(j.invoiceTotal||0).toLocaleString()} • Advance Rs.${Number(j.advance||0).toLocaleString()} • Paid Rs.${Number(j.paid||0).toLocaleString()} • <span class="text-red-700">Outstanding Rs.${out.toLocaleString()}</span> • ${paySt}${overdue}</b>`:`<b>Payment Status: ${paySt}${overdue}</b> <span class="text-gray-500">(Amount පේන්නේ Account/Family ට විතරයි)</span>`}</div><div class="flex gap-2 mt-1"><button onclick="radsEditBranding('${j.id}')" class="bg-blue-600 text-white px-2 py-1 rounded text-[10px]">✏️ Edit / Stage</button>${canSee?`<button onclick="radsAddBrandingPayment('${j.id}')" class="bg-green-600 text-white px-2 py-1 rounded text-[10px]">💰 Bank Payment Add</button><button onclick="radsBrandingReceipt('${j.id}')" class="bg-black text-white px-2 py-1 rounded text-[10px]">🧾 Receipt</button>`:''}<button onclick="radsDelBranding('${j.id}')" class="bg-red-600 text-white px-2 py-1 rounded text-[10px]">🗑️</button></div></div>`}).join(''):'<p class="text-xs">තවම Branding Job නෑ.</p>'}</div>
+    <div class="rads-actions"><button type="button" data-close>වසන්න</button></div>`;
+    review.querySelector('[data-close]').onclick=()=>review.close();
+    if(!review.open) review.showModal();
+  };
+  window.radsSaveBranding = async () => {
+    const cust=(document.getElementById('br_cust')?.value||'').trim(); if(!cust) return alert('Customer නම අනිවාර්යයි.');
+    const data={customer:cust, contact:document.getElementById('br_contact')?.value||'', phone:document.getElementById('br_phone')?.value||'', site:document.getElementById('br_site')?.value||'', dueDate:document.getElementById('br_due')?.value||'', category:document.getElementById('br_cat')?.value||'Boards', status:document.getElementById('br_status')?.value||'Customer Request', quoteNo:document.getElementById('br_qno')?.value||'', quoteAmount:Number(document.getElementById('br_qamt')?.value||0), poNo:document.getElementById('br_po')?.value||'', invNo:document.getElementById('br_inv')?.value||'', invoiceTotal:Number(document.getElementById('br_total')?.value||0), advance:Number(document.getElementById('br_adv')?.value||0), desc:document.getElementById('br_desc')?.value||''};
+    try{ await commitUpdate('Branding Job',(state)=>{ (state.brandingJobs ||= []); state.brandingJobs.push({id:'BR-'+Date.now(), jobNo:'BR-'+String(state.brandingJobs.length+1).padStart(3,'0'), paid:0, bankRef:'', receiptNo:'', createdAt:todayISO(), ...data}); }); alert('✅ Branding Job Save වුණා.'); radsOpenBranding(); }catch(e){ alert(e.message); }
+  };
+  window.radsEditBranding = async (id) => { const j=(cloudData.brandingJobs||[]).find(x=>x.id===id); if(!j) return; const ns=prompt('Stage වෙනස් කරන්න: Customer Request / Quotation Sent / Quote Approved / Advance Received / Artwork Approved / In Production / Installation Scheduled / Completed - Sign-off Done / Final Invoice Sent / Paid', j.status); if(ns===null) return; const inv=prompt('Invoice Total Rs (වෙනස් නම්)', j.invoiceTotal||0); if(inv===null) return; try{ await commitUpdate('Branding Stage',(state)=>{ const x=state.brandingJobs.find(y=>y.id===id); if(x){ x.status=ns; x.invoiceTotal=Number(inv||0); } }); radsOpenBranding(); }catch(e){ alert(e.message); } };
+  window.radsAddBrandingPayment = async (id) => { if(!window.radsCanSeeOutstanding()) return alert('මේක Account / Family ට විතරයි.'); const amt=Number(prompt('Bank එකට ලැබුණු මුදල Rs',0)||0); if(!amt) return; const ref=prompt('Bank Reference / Slip No', ''); const dt=prompt('ලැබුණු දිනය (YYYY-MM-DD)', todayISO()); try{ await commitUpdate('Branding Payment',(state)=>{ const x=state.brandingJobs.find(y=>y.id===id); if(x){ x.paid=Number(x.paid||0)+amt; x.bankRef=ref||x.bankRef||''; x.lastPayDate=dt||todayISO(); const out=Math.max(0,Number(x.invoiceTotal||0)-Number(x.advance||0)-Number(x.paid||0)); if(out<=0) x.status='Paid'; } }); alert('✅ Bank Payment Confirm වුණා. Receipt එක දෙන්න.'); radsOpenBranding(); }catch(e){ alert(e.message); } };
+  window.radsBrandingReceipt = (id) => { const j=(cloudData.brandingJobs||[]).find(x=>x.id===id); if(!j) return; const out=Math.max(0,Number(j.invoiceTotal||0)-Number(j.advance||0)-Number(j.paid||0)); const w=window.open('','_blank'); w.document.write(`<h2>ROSHAN ADVERTISING - Receipt</h2><p>Job ${j.jobNo} • ${j.customer} • ${j.category}</p><p>Invoice ${j.invNo} • Total Rs.${Number(j.invoiceTotal||0).toLocaleString()} • Advance Rs.${Number(j.advance||0).toLocaleString()} • Paid Rs.${Number(j.paid||0).toLocaleString()} • Outstanding Rs.${out.toLocaleString()}</p><p>Bank Ref: ${j.bankRef||'-'} • Date: ${j.lastPayDate||todayISO()}</p><p>Thank you.</p>`); w.print(); };
+  window.radsDelBranding = async (id) => { if(!confirm('මේ Branding Job එක Delete කරන්නද?')) return; try{ await commitUpdate('Branding Delete',(state)=>{ state.brandingJobs=(state.brandingJobs||[]).filter(x=>x.id!==id); }); radsOpenBranding(); }catch(e){ alert(e.message); } };
+
   window.saveNewBill = async (printAfter = false) => {
     const d = ui.draftBill;
     const itemsTotal = d.items.reduce((acc, it) => acc + (Number(it.qty) * Number(it.price)), 0);
@@ -2011,7 +2067,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
             ${getNavItems().filter(n=>headerPages.includes(n.id)&&n.id!=='profile').map(headerIcon).join('')}
             ${headerIcon(getNavItems().find(n=>n.id==='profile'))}
             ${isBossOrFamily(u) ? `<button onclick="ui.tvMode=true; render();" class="bg-black/70 border border-gray-600 px-2.5 py-1.5 rounded-lg text-[11px] font-black">📺 TV</button>` : ''}
-            <button onclick="radsOpenExtraItems()" title="Extra Items - Code" aria-label="Extra Items" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📦</button><button onclick="radsRateCalc()" title="Rate Calculator" aria-label="Rate Calculator" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📐</button><button onclick="radsOpenChits()" title="Send Chit" aria-label="Send Chit" class="relative bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px] font-black">🧾${(cloudData.chits||[]).length?`<sup class="absolute -top-1 -right-1 rounded bg-amber-400 text-black px-1 text-[9px]">${(cloudData.chits||[]).length}</sup>`:''}</button><button onclick="radsEnableNotifications()" class="bg-amber-400 text-black px-2.5 py-1.5 rounded-lg text-[11px] font-black">🔔 Notifications</button><button onclick="document.getElementById('radsGetApp')?.showModal()" class="bg-white text-[#E31E24] px-2.5 py-1.5 rounded-lg text-[11px] font-black">📱 Get App</button><button onclick="logout()" class="bg-[#E31E24] hover:bg-red-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">Logout</button>
+            <button onclick="radsOpenBranding()" title="Company Branding" aria-label="Company Branding" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">🏢</button><button onclick="radsOpenExtraItems()" title="Extra Items - Code" aria-label="Extra Items" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📦</button><button onclick="radsRateCalc()" title="Rate Calculator" aria-label="Rate Calculator" class="bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px]">📐</button><button onclick="radsOpenChits()" title="Send Chit" aria-label="Send Chit" class="relative bg-white/10 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-[14px] font-black">🧾${(cloudData.chits||[]).length?`<sup class="absolute -top-1 -right-1 rounded bg-amber-400 text-black px-1 text-[9px]">${(cloudData.chits||[]).length}</sup>`:''}</button><button onclick="radsEnableNotifications()" class="bg-amber-400 text-black px-2.5 py-1.5 rounded-lg text-[11px] font-black">🔔 Notifications</button><button onclick="document.getElementById('radsGetApp')?.showModal()" class="bg-white text-[#E31E24] px-2.5 py-1.5 rounded-lg text-[11px] font-black">📱 Get App</button><button onclick="logout()" class="bg-[#E31E24] hover:bg-red-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">Logout</button>
           </div>
         </div>
       </div>
