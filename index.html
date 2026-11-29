@@ -1080,7 +1080,7 @@
     const c=(cloudData.chits||[]).find(x=>x.id===chitId); if(!c) return alert('Chit එක හමු වුණේ නැහැ.');
     // Order එකේ තිබ්බ ඔක්කොම Bill එකට Automatically Fill - Item, W, H, Rate, Qty, Unit Price, Service Charge, Service Note, Advance ඔක්කොම
     const items=(c.items||[]).length?JSON.parse(JSON.stringify(c.items)).map(it=>({baseName:it.baseName||it.name, name:it.name||it.baseName, qty:it.qty||1, price:it.price||0, w:it.w||'', h:it.h||'', rate:it.rate||'', manualRate:!!it.manualRate, manualPrice:!!it.manualPrice})): [{baseName:'', w:'', h:'', rate:'', manualRate:false, name:'', qty:1, price:0}];
-    ui.draftBill={customer:c.customer||'', custPhone:'', date:getColomboDate(), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:'Cash', items, pending:false, serviceCharge:Number(c.serviceCharge||0), serviceNote:c.serviceNote||c.details||'', advance:Number(c.advance||0), fromChitId:c.id, fromChitNo:c.no, orderedBy:c.orderedBy||c.from||''};
+    ui.draftBill={customer:c.customer||'', custPhone:'', date:(c.date||getColomboDate()), cashier:ui.user.name, floor:ui.selectedCashierFloor, payMethod:'Cash', items, pending:false, serviceCharge:Number(c.serviceCharge||0), serviceNote:c.serviceNote||c.details||'', advance:Number(c.advance||0), fromChitId:c.id, fromChitNo:c.no, orderedBy:c.orderedBy||c.from||''};
     if(review.open) review.close();
     setPage('newbill');
     setTimeout(()=>{ alert(`🧾 ${c.no} Chit එක Bill එකට ගත්තා - Order දැම්මේ: ${c.orderedBy||c.from||''}\n - Item, Rate, Price, Service Charge, Advance ඔක්කොම Fill වුණා. Bill ඔබපු ගමන් මේ Chit එක නැති වෙනවා.`); },100);
@@ -1222,7 +1222,7 @@
     const isBankDirect = d.payMethod === 'Bank Transfer';
     // FIX 01 - එකම වෙලාවේ Bill 2ක්: Bill ID එක දැන් length එකෙන් නෙවෙයි, Time + Random එකෙන්. Transaction එකෙන් අලුත්ම Data එක අරන් Bill එක දාන නිසා එකක්වත් Overwrite වෙන්නේ නෑ.
     const billId = 'RADS-' + Date.now().toString().slice(-6) + '-' + Math.floor(Math.random()*90+10);
-    const newBill = { id: billId, date: getColomboDate(), customer: d.customer || '-', custPhone: d.custPhone || '', cashier: ui.user.name, floor: d.floor, payMethod: d.payMethod, items: JSON.parse(JSON.stringify(d.items)), serviceCharge: Number(d.serviceCharge || 0), serviceNote: d.serviceNote, total, advance: isBankDirect ? 0 : adv, bankPaid: isBankDirect ? adv : 0, balance: bal, status };
+    const billDate = (d.date||getColomboDate()); if(billDate>getColomboDate()){ alert('අනාගත දිනේකට Bill දාන්න බෑ. අද හෝ ඊයේ විතරයි.'); return; } const newBill = { id: billId, date: billDate, customer: d.customer || '-', custPhone: d.custPhone || '', cashier: ui.user.name, floor: d.floor, payMethod: d.payMethod, items: JSON.parse(JSON.stringify(d.items)), serviceCharge: Number(d.serviceCharge || 0), serviceNote: d.serviceNote, total, advance: isBankDirect ? 0 : adv, bankPaid: isBankDirect ? adv : 0, balance: bal, status };
     try{
       await commitUpdate(`Created Bill ${billId} (${d.payMethod}, Rs. ${total}, ${status})`, (state, person) => {
         // Transaction ඇතුලේ අලුත්ම state එකේ Bills වලට දානවා - දෙන්නෙක් එකම වෙලාවේ දැම්මත් දෙකම බේරෙනවා
@@ -2335,6 +2335,14 @@ window.withdrawMyTeaMoney = async (staffId) => {
                   oninput="radsFindPhone(this.value);"
                   onkeydown="handleBillEnter(event, 'bill_pay_mode')"
                   placeholder="07X XXX XXXX" class="w-full border rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold">Bill Date - ඊයේ දාන්න පුළුවන් 📅</label>
+                <input id="bill_date" type="date" value="${d.date||''}"
+                  onchange="ui.draftBill.date=this.value; render();"
+                  max="${getColomboDate()}"
+                  class="w-full border rounded-lg px-2 py-1.5 text-xs font-black bg-blue-50" />
+                <div class="text-[9px] text-gray-500">අද නම් අද දිනේ, ඊයේ Bill එකක් නම් ඊයේ දිනේ තෝරන්න. Total එක ඒ දිනටම එකතු වෙනවා.</div>
               </div>
               <div>
                 <label class="text-[11px] font-bold">Payment Mode</label>
@@ -3788,7 +3796,7 @@ function draftReceipt(id) {
   const total = billDraftTotal(d);
   const paid = d.pending ? 0 : billCashPayment(d,total)?.paid ?? Number(d.advance||0);
   d.items.forEach(it=>{ it.section = billCashierLabel(normalizeFloor(it.floor||d.floor)); }); // V12: preview එකේත් හැම item එකකම Cashier එක පෙන්නන්න
-  return printableBill({...d,id,date:todayISO(),time:d.time||getColomboNow().toTimeString().slice(0,5),cashier:ui.user.name,floor:d.items.some(isPlate)?'Ground':d.floor,total,paid,balance:Math.max(0,total-paid)},true);
+  return printableBill({...d,id,date:(d.date||todayISO()),time:d.time||getColomboNow().toTimeString().slice(0,5),cashier:ui.user.name,floor:d.items.some(isPlate)?'Ground':d.floor,total,paid,balance:Math.max(0,total-paid)},true);
 }
 function printableBill(b,draft=false) {
   const paid = draft ? b.paid : Number(b.advance||0)+Number(b.bankPaid||0);
