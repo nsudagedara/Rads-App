@@ -547,10 +547,11 @@
       } else {
         res.todayCashIncome += cashAmt;
         res.todayBankIncome += bankAmt;
-        // V17 SPLIT: Item එකේ Cashier එකට අනුව සල්ලි බෙදෙනවා
-        const items=(b.items||[]); const itemTotals=items.map(it=>Number(it.price||0)*Number(it.qty||1)); const sumTot=itemTotals.reduce((a,c)=>a+c,0);
+        // V17 SPLIT + V18 Without Item: Without Item නම් reasonFloor එකට, නැත්තන් Item එකේ Cashier එකට
+        if(b.reasonOnly){ const rf=normalizeFloor(b.reasonFloor||b.floor); if(res[rf]!==undefined) res[rf]+=cashAmt; else res.Ground+=cashAmt; }
+        else { const items=(b.items||[]); const itemTotals=items.map(it=>Number(it.price||0)*Number(it.qty||1)); const sumTot=itemTotals.reduce((a,c)=>a+c,0);
         if(items.length && sumTot>0){ items.forEach((it,i)=>{ const f=normalizeFloor(it.floor||it.section||b.floor); const share=cashAmt*(itemTotals[i]/sumTot); if(res[f]!==undefined) res[f]+=share; else res.Ground+=share; }); }
-        else { const f = normalizeFloor(b.floor); if (res[f] !== undefined) res[f] += cashAmt; else res.Ground += cashAmt; }
+        else { const f = normalizeFloor(b.floor); if (res[f] !== undefined) res[f] += cashAmt; else res.Ground += cashAmt; } }
       }
     });
 
@@ -1223,7 +1224,7 @@
     const isBankDirect = d.payMethod === 'Bank Transfer';
     // FIX 01 - එකම වෙලාවේ Bill 2ක්: Bill ID එක දැන් length එකෙන් නෙවෙයි, Time + Random එකෙන්. Transaction එකෙන් අලුත්ම Data එක අරන් Bill එක දාන නිසා එකක්වත් Overwrite වෙන්නේ නෑ.
     const billId = 'RADS-' + Date.now().toString().slice(-6) + '-' + Math.floor(Math.random()*90+10);
-    const billDate = (d.date||getColomboDate()); if(billDate>getColomboDate()){ alert('අනාගත දිනේකට Bill දාන්න බෑ. අද හෝ ඊයේ විතරයි.'); return; } const newBill = { id: billId, date: billDate, customer: d.customer || '-', custPhone: d.custPhone || '', cashier: ui.user.name, floor: d.floor, payMethod: d.payMethod, items: JSON.parse(JSON.stringify(d.items)), serviceCharge: Number(d.serviceCharge || 0), serviceNote: d.serviceNote, total, advance: isBankDirect ? 0 : adv, bankPaid: isBankDirect ? adv : 0, balance: bal, status };
+    const billDate = (d.date||getColomboDate()); if(billDate>getColomboDate()){ alert('අනාගත දිනේකට Bill දාන්න බෑ. අද හෝ ඊයේ විතරයි.'); return; } const newBill = { id: billId, date: billDate, reasonFloor: (d.reasonFloor||d.floor), reasonOnly: !!d.reasonOnly, customer: d.customer || '-', custPhone: d.custPhone || '', cashier: ui.user.name, floor: d.floor, payMethod: d.payMethod, items: JSON.parse(JSON.stringify(d.items)), serviceCharge: Number(d.serviceCharge || 0), serviceNote: d.serviceNote, total, advance: isBankDirect ? 0 : adv, bankPaid: isBankDirect ? adv : 0, balance: bal, status };
     try{
       await commitUpdate(`Created Bill ${billId} (${d.payMethod}, Rs. ${total}, ${status})`, (state, person) => {
         // Transaction ඇතුලේ අලුත්ම state එකේ Bills වලට දානවා - දෙන්නෙක් එකම වෙලාවේ දැම්මත් දෙකම බේරෙනවා
@@ -2362,7 +2363,7 @@ window.withdrawMyTeaMoney = async (staffId) => {
               ${cloudData.rates.map(r => `<option value="${r.name}">${r.isSqft ? `10-: Rs.${r.u10m} | 10+: Rs.${r.u10p}` : `Rs.${r.u10m}`}</option>`).join('')}
             </datalist>
 
-            <div class="rads-cashier-inline"><span>💰 Bill Cashier (Default)</span>${['Ground','Upper','Counter3'].map(f=>`<button type="button" class="${d.floor===f?'sel':''}" onclick="ui.draftBill.floor='${f}'; ui.selectedCashierFloor='${f}'; ui.draftBill.items.forEach(it=>it.floor='${f}'); render();">${f==='Ground'?'GROUND':f==='Upper'?'UPPER A':'UPPER B'}</button>`).join('')}</div>
+            <!-- V18: Bill Cashier Default අයින් කළා - පැටලිල්ල නැති කරන්න, හැම Item / Without Item එකටම වෙන වෙනම Cashier -->
             <div class="space-y-2">
               <div class="flex justify-between items-center">
                 <span class="text-xs font-black">Items (Auto Rate හෝ Manual Rate / Direct Price)</span>
@@ -5338,6 +5339,7 @@ render = function(){
       <div class="rads-reason-only-box">
         <label class="text-xs font-black"><input type="checkbox" id="rads-reason-only"${d.reasonOnly?' checked':''}> Without item</label>
         <div id="rads-reason-box" style="display:${d.reasonOnly?'block':'none'};margin-top:8px" class="grid sm:grid-cols-2 gap-2">
+          <label class="text-xs font-bold sm:col-span-2">💰 Without Item එකේ Cashier - මේ සල්ලි යන Cashier එක<select id="rads-reason-cashier" class="w-full border rounded px-2 py-1.5 text-xs font-black bg-amber-50"><option value="Ground" ${(d.reasonFloor||d.floor||'Ground')==='Ground'?'selected':''}>GROUND</option><option value="Upper" ${(d.reasonFloor||d.floor||'Ground')==='Upper'?'selected':''}>UPPER A</option><option value="Counter3" ${(d.reasonFloor||d.floor||'Ground')==='Counter3'?'selected':''}>UPPER B</option></select></label>
           <label class="text-xs font-bold">හේතුව (Reason) *<input id="rads-reason-text" type="text" placeholder="උදා: පරණ Bill එකක ඉතිරිය / Advance / Donation / වෙනත් ගෙවීම" value="${txt(d.reasonText||'')}" class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-white"></label>
           <label class="text-xs font-bold">Amount (Rs.) *<input id="rads-reason-amount" type="number" min="0.01" step="0.01" placeholder="උදා: 5000" value="${d.reasonAmount||''}" class="w-full border rounded px-2 py-1.5 text-xs font-bold bg-white"></label>
         </div>
@@ -5373,6 +5375,7 @@ render = function(){
           if(!d.reasonOnly){ d.reasonText=''; d.reasonAmount=0; d.items=[{baseName:'',w:'',h:'',rate:'',manualRate:false,name:'',qty:1,price:0}]; render(); }
           recalcBillLive();
         };
+        const rc=document.getElementById('rads-reason-cashier'); if(rc){ rc.onchange=e=>{ d.reasonFloor=e.target.value; d.floor=e.target.value; recalcBillLive(); }; }
         const rt=document.getElementById('rads-reason-text');
         if(rt) rt.oninput=e=>{ d.reasonText=e.target.value; recalcBillLive(); };
         const ra=document.getElementById('rads-reason-amount');
